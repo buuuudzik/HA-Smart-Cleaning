@@ -4,7 +4,7 @@ export const modes = ['vacuum', 'mop', 'both', 'vacuumThenMop']
 export const defaults = {
   vacuum:'', modeEntity:'', vacuumOption:'', mopOption:'', bothOption:'', vacuumThenMopOption:'',
   enabled:false, start:'08:00', end:'21:00', cooldown:3, timeout:90,
-  forceQuiet:false, suctionEntity:'', quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
+  forceQuiet:false, suctionEntity:'', allowRobotSuction:false, quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
 }
 export const roomDefaults = {
   name:'', icon:'room', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
@@ -35,7 +35,7 @@ export function quietLimit(job,settings,now,zone) {
 }
 
 export function nativeSuctionControl(states, vacuum, configured, level) {
-  const aliases=[['quiet','silent','low'],['standard','medium','normal'],['strong','high'],['turbo','max']][level]
+  const aliases=[['quiet','silent','cichy','cicha','leise','low'],['standard','medium','normal','standardowa'],['strong','high','mocna'],['turbo','max']][level]
   const robot=states.get(vacuum)
   const selectId=configured || 'select.'+vacuum.split('.')[1]+'_suction_level'
   const select=states.get(selectId)
@@ -46,6 +46,14 @@ export function nativeSuctionControl(states, vacuum, configured, level) {
     const option=aliases.map(alias=>levels.find(level=>String(level).toLowerCase().trim()===alias)).find(Boolean)
     if (option) return {vacuum,domain,id,previous:value,option}
   }
+}
+
+export function associatedSuctionEntity(registry,vacuum) {
+  const device=registry.find(entry=>entry.entity_id===vacuum)?.device_id
+  if (!device) return ''
+  const entries=registry.filter(entry=>entry.device_id===device && entry.entity_id?.startsWith('select.') &&
+    /(?:^|_)(?:suction(?:_level|_power)?|fan_speed)$/.test(entry.translation_key || entry.entity_id.split('.')[1]))
+  return entries.length===1 ? entries[0].entity_id : ''
 }
 
 export function segmentServiceData(job, settings, now, zone) {

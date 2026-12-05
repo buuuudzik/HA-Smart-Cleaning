@@ -1,4 +1,7 @@
 const translations = {
+  'Allow robot suction when a level cannot be set':['Pozwól sprzątać z mocą ustawioną w robocie, gdy nie można jej zmienić','Robotereinstellung verwenden, wenn die Saugleistung nicht gesetzt werden kann'],
+  'Suction control unavailable. Turn off quiet cleaning or allow robot suction in Settings.':['Sterowanie mocą niedostępne. Wyłącz ciche sprzątanie lub zezwól w Ustawieniach na użycie mocy robota.','Saugleistung nicht steuerbar. Deaktiviere die leise Reinigung oder erlaube die Robotereinstellung.'],
+  'Using robot suction because the requested level is unavailable':['Użyto mocy robota, bo żądany poziom jest niedostępny','Robotereinstellung verwendet, da die gewünschte Saugleistung nicht verfügbar ist'],
   'Move up':['Przesuń wyżej','Nach oben verschieben'],
   'Move down':['Przesuń niżej','Nach unten verschieben'],
   'Queued task updated':['Zmieniono zadanie w kolejce','Wartende Aufgabe aktualisiert'],

@@ -277,3 +277,12 @@ test('force quiet overrides daytime and room power, and native area cleaning can
   assert.equal(nativeSuctionControl(states,job.vacuum,'',0).option,'silent')
   assert.equal(nativeSuctionControl(states,job.vacuum,'select.robot_suction',0).previous,'turbo')
 })
+
+test('suction discovery only selects an unambiguous control on the vacuum device', async () => {
+  const {associatedSuctionEntity}=await import('../smart_cleaning/model.mjs')
+  const entries=[{entity_id:'vacuum.robot',device_id:'robot'},
+    {entity_id:'select.custom_name',translation_key:'suction_level',device_id:'robot'},
+    {entity_id:'select.other_suction_level',device_id:'other'}]
+  assert.equal(associatedSuctionEntity(entries,'vacuum.robot'),'select.custom_name')
+  assert.equal(associatedSuctionEntity([...entries,{entity_id:'select.extra_suction_power',device_id:'robot'}],'vacuum.robot'),'')
+})

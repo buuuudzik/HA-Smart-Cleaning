@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, quietLimit, nativeSuctionControl, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -231,10 +231,19 @@ async function dispatch(job, now) {
     if (nativeArea && (payload.water_volume != null || payload.repeats != null)) {
       throw new Error('Home Assistant area cleaning cannot apply custom water level or passes')
     }
-    if (nativeArea && payload.suction_level != null) {
-      const control=nativeSuctionControl(current,job.vacuum,data.settings.suctionEntity,payload.suction_level)
-      if (!control) throw new Error('Configure a supported suction control for Home Assistant area cleaning')
-      if (control.previous!==control.option) {
+    let suctionApplied=payload.suction_level != null
+    if (nativeArea && suctionApplied) {
+      let control=nativeSuctionControl(current,job.vacuum,data.settings.suctionEntity,payload.suction_level)
+      if (!control && !data.settings.suctionEntity) {
+        const registry=await ha.call('config/entity_registry/list',{}).catch(()=>[])
+        const discovered=associatedSuctionEntity(registry,job.vacuum)
+        if (discovered) control=nativeSuctionControl(current,job.vacuum,discovered,payload.suction_level)
+      }
+      if (!control) {
+        if (!data.settings.allowRobotSuction) throw new Error('Suction control unavailable. Turn off quiet cleaning or allow robot suction in Settings.')
+        suctionApplied=false
+        log(data,'Using robot suction because the requested level is unavailable',job.name,'warn')
+      } else if (control.previous!==control.option) {
         data.suctionRestore=control
         save()
         await setSuction(control,control.option)
@@ -255,7 +264,7 @@ async function dispatch(job, now) {
       activity.lastAttempt=previousAttempt
       throw new Error('Room is no longer eligible for automatic cleaning')
     }
-    if (quietLimit(job,data.settings,sentAt,timezone) != null) {
+    if (suctionApplied && quietLimit(job,data.settings,sentAt,timezone) != null) {
       active.quietSuction = payload.suction_level
       log(data,'Quiet suction requested',job.name)
     }
@@ -349,7 +358,7 @@ function readSettings(value) {
     vacuumThenMopOption:text(value.vacuumThenMopOption ?? ''),
     enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
     cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
-    forceQuiet:value.forceQuiet === true,suctionEntity:entity(value.suctionEntity ?? '','select'),
+    forceQuiet:value.forceQuiet === true,allowRobotSuction:value.allowRobotSuction === true,suctionEntity:entity(value.suctionEntity ?? '','select'),
     quietEnabled:value.quietEnabled === true,quietStart:clock(value.quietStart ?? defaults.quietStart),
     quietEnd:clock(value.quietEnd ?? defaults.quietEnd),quietSuction:bounded(value.quietSuction ?? defaults.quietSuction,0,1),
   }
