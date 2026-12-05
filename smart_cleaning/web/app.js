@@ -109,12 +109,16 @@ function schedule() {
 }
 
 function roomCard(room,pick) {
+  const segmentLabel = !pick || room.segmentProblem
+    ? room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment
+    : ''
+  const mapLabel = [escape(room.robotName),segmentLabel].filter(Boolean).join(' · ')
   return `<article class="room"><div class="room-title">
     ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segmentProblem?'disabled':''} ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
     <span class="tag">${t(room.occupancy)}</span></div>
     <p class="muted">${t(room.rule.reason)}</p>
     ${pick && room.segmentProblem ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
-    <small>${[escape(room.robotName), room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment].filter(Boolean).join(' · ')}</small>
+    ${mapLabel ? `<small>${mapLabel}</small>` : ''}
     <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>
       meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed)).join('')}</div>
     <dl>
