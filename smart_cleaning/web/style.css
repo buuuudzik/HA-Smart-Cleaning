@@ -132,3 +132,5 @@ li {padding:.3rem}
 .room-pause summary {cursor:pointer;color:var(--accent);font-weight:600}
 .room-pause .actions {margin-top:.45rem}
 .room-pause > button {justify-self:start}
+.room-quick-actions {margin-top:.65rem;gap:.35rem}
+.room-quick-actions button {font-size:.875rem;padding:.38rem .55rem}

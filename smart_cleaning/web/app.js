@@ -179,6 +179,20 @@ function roomPauseControls(room) {
     </select>${action('Pause','data-pause-room="'+room.id+'"','clock')}</div></details>`
 }
 
+function quickRoomActions(room) {
+  const button = (label,mode,primary=false) => {
+    const reason = room.segmentProblem || (!model.settings.vacuum || !model.settings.modeEntity || !model.settings[mode+'Option']
+      ? 'Configure the selected cleaning mode in Settings' : '')
+    return action(label,`data-clean-room="${escape(room.id)}" data-clean-mode="${escape(mode)}"
+      ${primary?'class="primary"':''} ${reason?`disabled title="${t(reason)}"`:''}`)
+  }
+  return `<div class="actions room-quick-actions" role="group" aria-label="${t('Cleaning mode')} · ${escape(room.name)}">
+    ${button('Vacuum now','vacuum',true)}
+    ${button('Vacuum and mop','both')}
+    ${button('Start room default',room.mode)}
+  </div>`
+}
+
 function roomCard(room,pick) {
   const segmentLabel = !pick || room.segmentProblem
     ? room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment
@@ -197,6 +211,7 @@ function roomCard(room,pick) {
     <div><dt>${t('Since last cleaning')}</dt><dd data-last-cleaning="${room.lastCleaning ?? 0}" title="${date(room.lastCleaning)}">${escape(timeSince(room.lastCleaning))}</dd></div>
     <div><dt>${t('Last vacuumed')}</dt><dd>${date(room.lastVacuum)}</dd></div>
     <div><dt>${t('Last mopped')}</dt><dd>${date(room.lastMop)}</dd></div></dl>
+    ${pick?quickRoomActions(room):''}
     ${roomPauseControls(room)}
     ${pick?'':`<div class="actions">${action('Edit','data-edit="'+room.id+'"','settings')}${action('Remove','data-remove="'+room.id+'"')}</div>`}</article>`
 }
@@ -549,6 +564,9 @@ document.addEventListener('click',event => {
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
+  else if (button.dataset.cleanRoom) {
+    void send('queue',{ids:[button.dataset.cleanRoom],mode:button.dataset.cleanMode})
+  }
   else if (button.dataset.pauseRoom) {
     const duration=button.closest('.room-pause').querySelector('select').value
     void send('room-pause',{id:button.dataset.pauseRoom,minutes:duration==='forever'?null:Number(duration)})

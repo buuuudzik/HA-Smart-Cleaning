@@ -1,4 +1,7 @@
 const translations = {
+  'Vacuum now':['Odkurz','Jetzt saugen'],
+  'Vacuum and mop':['Odkurz i umyj','Saugen und wischen'],
+  'Start room default':['Sprzątaj domyślnie','Standardreinigung starten'],
   'Room automation paused':['Automatyka pokoju wstrzymana','Raumautomatik pausiert'],
   'Room automation resumed':['Automatyka pokoju wznowiona','Raumautomatik fortgesetzt'],
   'Until resumed':['Do odwołania','Bis zur Wiederaufnahme'],
