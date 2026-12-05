@@ -163,3 +163,9 @@ li {padding:.3rem}
 .queue-move {justify-content:center;min-width:2.5rem}
 .queue-controls .queue-quiet {display:flex;align-items:center;gap:.35rem;min-height:2.65rem;cursor:pointer}
 .queue-quiet input {margin:0}
+.queue-order-dialog {width:min(28rem,calc(100% - 2rem));max-height:calc(100dvh - 2rem);padding:1rem;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink)}
+.queue-order-dialog::backdrop {background:rgb(8 18 14 / 45%)}
+.queue-order-dialog ol {max-height:45dvh;overflow:auto;margin-block:.6rem 1rem}
+.queue-order-dialog li {padding:.37rem 0;border-bottom:1px solid var(--line)}
+.queue-order-row {display:flex;justify-content:space-between;align-items:center;gap:.45rem}
+.queue-order-dialog > .actions {justify-content:flex-end}

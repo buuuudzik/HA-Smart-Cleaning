@@ -1,4 +1,6 @@
 const translations = {
+  'Room cleaning order':['Kolejność sprzątania pokojów','Reinigungsreihenfolge der Räume'],
+  'The robot will clean these rooms in the order shown.':['Robot posprząta pokoje w kolejności z listy.','Der Roboter reinigt die Räume in der angezeigten Reihenfolge.'],
   'quick':['Quick (szybkie odkurzanie i mycie)','Quick (schnell saugen und wischen)','Quick (fast vacuum and mop)'],
   'quiet':['Quiet (ciche odkurzanie)','Quiet (leise saugen)','Quiet (quiet vacuuming)'],
   'lowEnergy':['Low Energy (ciche odkurzanie i mycie)','Low Energy (leise saugen und wischen)','Low Energy (quiet vacuum and mop)'],

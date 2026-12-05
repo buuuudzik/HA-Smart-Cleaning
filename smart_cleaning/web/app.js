@@ -30,6 +30,7 @@ const progressDetailsKey = 'smart-cleaning-room-progress-details'
 let showRoomProgressDetails = localStorage.getItem(progressDetailsKey) === '1'
 const expandedRoomMeters = new Map()
 let messageTimer, widgetRoom
+let queueDraft = []
 const t = key => escape(translate(key,language))
 const date = value => value ? escape(new Intl.DateTimeFormat(language,{dateStyle:'short',timeStyle:'short',timeZone:model?.timezone}).format(value)) : '—'
 const duration = value => value > 0 ? new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(value/60000)+' min' : '—'
@@ -238,6 +239,38 @@ function selectedRooms() {
 function availableModes() {
   return model.availableModes.length ? model.availableModes : ['vacuum','mop','both']
 }
+function queueOrderRows() {
+  const rooms=new Map(model.rooms.map(room=>[room.id,room.name]))
+  return queueDraft.map((id,index)=>{
+    const name=escape(rooms.get(id))
+    const arrow=(direction,label,symbol,disabled)=>`<button type="button" class="queue-move"
+      data-draft-room="${escape(id)}" data-draft-direction="${direction}" aria-label="${t(label)} · ${name}"
+      title="${t(label)}" ${disabled?'disabled':''}>${symbol}</button>`
+    return `<li><div class="queue-order-row"><strong>${name}</strong><div class="actions">
+      ${arrow(-1,'Move up','↑',index===0)}${arrow(1,'Move down','↓',index===queueDraft.length-1)}
+    </div></div></li>`
+  }).join('')
+}
+
+function openQueueOrder(rooms) {
+  queueDraft=[...rooms].sort((a,b)=>b.priority-a.priority).map(room=>room.id)
+  node('queue-order-list').innerHTML=queueOrderRows()
+  node('queue-order').showModal()
+}
+
+function moveQueueDraft(id,direction) {
+  const index=queueDraft.indexOf(id)
+  const next=index+direction
+  if (index<0 || next<0 || next>=queueDraft.length) return
+  queueDraft.splice(index,1)
+  queueDraft.splice(next,0,id)
+  const list=node('queue-order-list')
+  list.innerHTML=queueOrderRows()
+  const buttons=[...list.querySelectorAll('[data-draft-room]')].filter(button=>button.dataset.draftRoom===id && !button.disabled)
+  const focus=buttons.find(button=>Number(button.dataset.draftDirection)===direction) ?? buttons[0]
+  focus?.focus()
+}
+
 function queueToolbar() {
   const values=availableModes()
   if (!values.includes(mode)) {
@@ -263,7 +296,13 @@ function overview() {
   ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
   <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
-  ${queueToolbar()}</section>` :
+  ${queueToolbar()}
+  <dialog id="queue-order" class="queue-order-dialog" aria-labelledby="queue-order-title">
+    <h2 id="queue-order-title">${t('Room cleaning order')}</h2>
+    <p class="muted">${t('The robot will clean these rooms in the order shown.')}</p>
+    <ol id="queue-order-list"></ol>
+    <div class="actions">${action('Cancel','id="queue-order-cancel"')}${action('Add to queue','id="queue-order-confirm" class="primary"','plus')}</div>
+  </dialog></section>` :
   `<p>${t('Add a room to get started.')}</p>${action('Add room','data-tab="rooms"','plus')}`}`
 }
 
@@ -582,7 +621,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = current==='widgets' || edit || node('floor-plan')?.dataset.loading || schedulePending.size || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const editing = node('queue-order')?.open || current==='widgets' || edit || node('floor-plan')?.dataset.loading || schedulePending.size || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   const roomForm=node('room-form')
   if (roomForm && model?.map && JSON.stringify(previous?.map) !== JSON.stringify(model.map)) {
     const {segment,segmentMap,selectMap}=roomForm.elements
@@ -654,10 +693,17 @@ document.addEventListener('click',event => {
   else if (button.dataset.removeSensor) changeSensors(button.dataset.removeSensor,true)
   else if (button.id==='sensor-add') changeSensors(node('sensor-pick').value.trim())
   else if (button.id==='suggest-modes') suggestModes()
+  else if (button.dataset.draftRoom) moveQueueDraft(button.dataset.draftRoom,Number(button.dataset.draftDirection))
+  else if (button.id==='queue-order-cancel') node('queue-order').close()
+  else if (button.id==='queue-order-confirm') {
+    node('queue-order').close()
+    void send('queue',{ids:queueDraft,mode,preserveOrder:true},()=>chosen.clear())
+  }
   else if (button.id==='enqueue') {
     if (!model.settings.modeEntity || !model.availableModes.includes(mode)) return notify('Configure the selected cleaning mode in Settings')
-    const ids=selectedRooms().map(room=>room.id)
-    if (ids.length) void send('queue',{ids,mode},()=>chosen.clear())
+    const rooms=selectedRooms()
+    if (rooms.length>1) openQueueOrder(rooms)
+    else if (rooms.length===1) void send('queue',{ids:[rooms[0].id],mode},()=>chosen.clear())
   }
 })
 

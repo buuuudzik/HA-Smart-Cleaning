@@ -618,7 +618,7 @@ async function mutate(action,value) {
         const problem = segmentProblem(room,map)
         if (problem) throw new Error(problem)
       }
-      rooms.sort((a,b) => b.priority-a.priority)
+      if (value.preserveOrder !== true) rooms.sort((a,b) => b.priority-a.priority)
       const jobs = rooms.filter(room => ![...data.queue,data.active].some(job => job?.roomId === room.id && job?.mode === value.mode))
         .map(room => ({...makeJob(room,value.mode,'manual',data.settings.vacuum,Date.now()),...(value.useRobotSuction===true ? {useRobotSuction:true} : {})}))
       data.queue.push(...jobs)
