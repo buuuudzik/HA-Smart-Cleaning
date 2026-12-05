@@ -74,9 +74,14 @@ export function roomProgress(room, observed, now) {
   }
 }
 
+export function roomPaused(room,now) {
+  return room.pausedUntil === -1 || room.pausedUntil > now
+}
+
 export function rule(data, room, states, now, zone) {
   const observed = data.activity[room.id]
   const progress = roomProgress(room,observed,now)
+  if (roomPaused(room,now)) return {reason:'Room automation paused'}
   if (!data.settings.enabled || !room.enabled) return {reason:'Automation disabled'}
   if (room.segment === null) return {reason:'Set a Dreame segment ID'}
   if (!doorOpen(room,states)) return {reason:'Waiting for the door to open'}

@@ -16,6 +16,7 @@ const words = {
   'occupied':['Zajęty','Belegt'], 'vacant':['Wolny','Frei'], 'unknown':['Nieznany','Unbekannt'],
   'docked':['W stacji','An der Station'], 'cleaning':['Sprząta','Reinigt'], 'returning':['Wraca','Kehrt zurück'],
   'idle':['Bezczynny','Leerlauf'], 'paused':['Wstrzymany','Pausiert'], 'error':['Błąd','Fehler'],
+  'Room automation paused':['Automatyka pokoju wstrzymana','Raumautomatik pausiert'],
   'Automation disabled':['Automatyka wyłączona','Automatik deaktiviert'],
   'Outside cleaning hours':['Poza godzinami sprzątania','Außerhalb der Reinigungszeit'],
   'Waiting for the door to open':['Oczekiwanie na otwarcie drzwi','Wartet auf offene Tür'],

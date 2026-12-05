@@ -242,3 +242,18 @@ test('room cleaning indicators use confirmed jobs and the Home Assistant day bou
   const result=roomCleaningHistory([partial,mop,vacuum],now,'Europe/Warsaw')
   assert.deepEqual(result.get('hall'),{cleanedToday:1,lastCleaning:mop.finishedAt,lastVacuum:vacuum.finishedAt,lastMop:mop.finishedAt})
 })
+
+test('room automation resumes when a timed pause expires and respects indefinite pauses', () => {
+  const data=blank()
+  Object.assign(data.settings,{enabled:true,start:'00:00',end:'00:00'})
+  const room={...roomDefaults,id:'hall',segment:2,sensors:'binary_sensor.motion',enabled:true,vacant:0,activity:0,pausedUntil:3*minute}
+  data.rooms=[room]
+  const states=new Map([['binary_sensor.motion',{state:'off'}]])
+  observe(data,states,minute)
+  assert.equal(rule(data,room,states,2*minute,'UTC').reason,'Room automation paused')
+  assert.equal(rule(data,room,states,3*minute,'UTC').reason,'Ready')
+  room.pausedUntil=-1
+  assert.equal(rule(data,room,states,100*minute,'UTC').reason,'Room automation paused')
+  room.pausedUntil=null
+  assert.equal(rule(data,room,states,100*minute,'UTC').reason,'Ready')
+})

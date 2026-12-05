@@ -165,6 +165,20 @@ function timeSince(timestamp) {
   return new Intl.NumberFormat(language,{style:'unit',unit:days?'day':hours?'hour':'minute'}).format(value)
 }
 
+function roomPauseControls(room) {
+  if (room.paused) {
+    const until=room.pausedUntil === -1 ? t('Until resumed') : t('Paused until')+' '+date(room.pausedUntil)
+    return `<div class="room-pause"><small>${until}</small>
+      ${action('Resume automation','data-resume-room="'+room.id+'"','check')}</div>`
+  }
+  if (!room.enabled) return ''
+  return `<details class="room-pause"><summary>${t('Pause automation')}</summary>
+    <div class="actions"><select aria-label="${t('Pause duration')}">
+      ${[[30,'30 minutes'],[60,'1 hour'],[120,'2 hours'],[480,'8 hours'],[1440,'24 hours'],['forever','Until resumed']]
+        .map(([value,label])=>option(value,t(label),60)).join('')}
+    </select>${action('Pause','data-pause-room="'+room.id+'"','clock')}</div></details>`
+}
+
 function roomCard(room,pick) {
   const segmentLabel = !pick || room.segmentProblem
     ? room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment
@@ -183,6 +197,7 @@ function roomCard(room,pick) {
     <div><dt>${t('Since last cleaning')}</dt><dd data-last-cleaning="${room.lastCleaning ?? 0}" title="${date(room.lastCleaning)}">${escape(timeSince(room.lastCleaning))}</dd></div>
     <div><dt>${t('Last vacuumed')}</dt><dd>${date(room.lastVacuum)}</dd></div>
     <div><dt>${t('Last mopped')}</dt><dd>${date(room.lastMop)}</dd></div></dl>
+    ${roomPauseControls(room)}
     ${pick?'':`<div class="actions">${action('Edit','data-edit="'+room.id+'"','settings')}${action('Remove','data-remove="'+room.id+'"')}</div>`}</article>`
 }
 function selectedRooms() {
@@ -534,6 +549,11 @@ document.addEventListener('click',event => {
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
+  else if (button.dataset.pauseRoom) {
+    const duration=button.closest('.room-pause').querySelector('select').value
+    void send('room-pause',{id:button.dataset.pauseRoom,minutes:duration==='forever'?null:Number(duration)})
+  }
+  else if (button.dataset.resumeRoom) void send('room-pause',{id:button.dataset.resumeRoom,minutes:0})
   else if (button.dataset.copy) void copyWidget(button.dataset.copy)
   else if (button.id==='install-cards') void send('install-cards',{})
   else if (button.dataset.removeSensor) changeSensors(button.dataset.removeSensor,true)

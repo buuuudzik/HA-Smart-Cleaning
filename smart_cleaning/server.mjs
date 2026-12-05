@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, rule, roomProgress, roomCleaningHistory, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -138,6 +138,7 @@ async function dispatch(job, now) {
   data.active = {...job,sentAt:now,observedAt:now}
   const active = data.active
   const activity = data.activity[job.roomId] ??= {ms:0,vacantAt:0,lastAttempt:0}
+  const previousAttempt = activity.lastAttempt
   activity.lastAttempt = now
   log(data,'Dispatching',job.name+' · '+job.mode)
   save()
@@ -175,6 +176,10 @@ async function dispatch(job, now) {
     }
     const problem = segmentProblem(room,map)
     if (problem) throw new Error(problem)
+    if (job.source === 'auto' && roomPaused(room,Date.now())) {
+      activity.lastAttempt = previousAttempt
+      throw new Error('Room automation paused')
+    }
     if (job.source === 'auto' && (!room || automationPresence(room,current,data.activity[room.id],Date.now()) !== 'vacant' || !doorOpen(room,current))) {
       throw new Error('The room is no longer vacant')
     }
@@ -285,7 +290,7 @@ function readRoom(value,id) {
     sensors:text(value.sensors,2000).split(/[\s,]+/).filter(Boolean)
       .map(id => entity(id,id.startsWith('switch.') ? 'switch' : 'binary_sensor')).join(', '),
     door:entity(value.door ?? '','binary_sensor'),
-    enabled:value.enabled === true, mode:value.mode, priority:bounded(value.priority,0,100),
+    enabled:value.enabled === true, pausedUntil:value.pausedUntil == null ? null : bounded(value.pausedUntil,-1,Number.MAX_SAFE_INTEGER), mode:value.mode, priority:bounded(value.priority,0,100),
     passes:optionalNumber(value.passes,1,3),suction:optionalNumber(value.suction,0,3),water:optionalNumber(value.water,1,3),
     ignoreShortPresence:value.ignoreShortPresence === true,
     shortPresenceSeconds:bounded(value.shortPresenceSeconds ?? roomDefaults.shortPresenceSeconds,1,3600),
@@ -384,6 +389,7 @@ function currentMap() {
     ? nativeDreameMap(nativeCatalog.result,entity) : map
 }
 function roomRule(room, map, now) {
+  if (roomPaused(room,now)) return {reason:'Room automation paused'}
   const reason = segmentProblem(room,map)
   if (reason) return {reason}
   if (!connected) return {reason:'Offline'}
@@ -403,7 +409,7 @@ function summary(includePlan) {
     faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum).slice(0,50),
     robot:states.get(data.settings.vacuum)?.state,queue:data.queue,active:data.active && {...data.active,average},
     rooms:data.rooms.map(room => ({...room,
-      occupancy:presence(room,states),
+      occupancy:presence(room,states),paused:roomPaused(room,now),
       progress:roomProgress(room,data.activity[room.id],now),
       segmentProblem:segmentProblem(room,map),rule:roomRule(room,map,now),
       ...cleaningHistory.get(room.id),
@@ -431,6 +437,13 @@ function dashboard() {
 async function mutate(action,value) {
   switch (action) {
     case 'install-cards': await installCards(); return
+    case 'room-pause': {
+      const room=data.rooms.find(room=>room.id===value.id)
+      if (!room) throw new Error('Room not found')
+      room.pausedUntil=value.minutes === null ? -1 : value.minutes === 0 ? null : Date.now()+bounded(value.minutes,1,10080)*minute
+      log(data,room.pausedUntil ? 'Room automation paused' : 'Room automation resumed',room.name)
+      break
+    }
     case 'room-toggle': {
       const room=data.rooms.find(room=>room.id===value.id)
       if (!room) throw new Error('Room not found')
@@ -466,7 +479,7 @@ async function mutate(action,value) {
     }
     case 'room': {
       const existing = data.rooms.find(room => room.id === value.id)
-      const room = readRoom(value,existing?.id || randomUUID())
+      const room = readRoom({...value,pausedUntil:existing?.pausedUntil ?? null},existing?.id || randomUUID())
       const map = currentMap()
       if (value.selectMap === true) {
         if (!map.known || (value.segmentMap ?? '') !== map.key || !map.segments.some(segment => segment.id === room.segment)) {
