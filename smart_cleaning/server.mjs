@@ -478,6 +478,11 @@ function roomRule(room, map, now) {
   return result.score !== undefined && !modeOption(room.mode) ? {reason:'Configure the selected cleaning mode in Settings'} : result
 }
 
+function canRetryWithRobotSuction(job) {
+  return job.outcome==='failed' && (job.reason==='Configure a supported suction control for Home Assistant area cleaning' ||
+    job.reason==='Suction control unavailable. Turn off quiet cleaning or allow robot suction in Settings.')
+}
+
 function summary(includePlan) {
   const now = Date.now()
   const map = currentMap()
@@ -495,7 +500,7 @@ function summary(includePlan) {
       segmentProblem:segmentProblem(room,map),rule:roomRule(room,map,now),
       ...cleaningHistory.get(room.id),
     })),
-    history:data.history.slice(0,200),logs:data.logs,stats,
+    history:data.history.slice(0,200).map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job)})),logs:data.logs,stats,
     entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select|switch)\./.test(item.entity_id))
       .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
   }
@@ -593,6 +598,11 @@ async function mutate(action,value) {
       log(data,'Room removed')
       break
     }
+    case 'queue-retry-default': {
+      const job=data.history.find(job=>job.id===value.id)
+      if (!job || !canRetryWithRobotSuction(job)) throw new Error('This task cannot be retried with robot suction')
+      return mutate('queue',{ids:[job.roomId],mode:job.mode,useRobotSuction:true})
+    }
     case 'queue': {
       if (!data.settings.vacuum || !data.settings.modeEntity) throw new Error('Configure the robot and cleaning mode first')
       if (!modes.includes(value.mode) || !modeOption(value.mode)) throw new Error('Configure the selected cleaning mode in Settings')
@@ -607,7 +617,7 @@ async function mutate(action,value) {
       }
       rooms.sort((a,b) => b.priority-a.priority)
       const jobs = rooms.filter(room => ![...data.queue,data.active].some(job => job?.roomId === room.id && job?.mode === value.mode))
-        .map(room => makeJob(room,value.mode,'manual',data.settings.vacuum,Date.now()))
+        .map(room => ({...makeJob(room,value.mode,'manual',data.settings.vacuum,Date.now()),...(value.useRobotSuction===true ? {useRobotSuction:true} : {})}))
       data.queue.push(...jobs)
       if (jobs.length) log(data,'Rooms queued',jobs.map(job => job.name).join(', '))
       break

@@ -433,7 +433,7 @@ function history() {
   } else {
     content = filter + table(['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
       .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter))
-      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)]))
+      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
   }
   return tabs+`<section class="panel">${content}</section>`
 }
@@ -640,6 +640,9 @@ document.addEventListener('click',event => {
   }
   else if (button.dataset.cleanRoom) {
     void send('queue',{ids:[button.dataset.cleanRoom],mode:button.dataset.cleanMode})
+  }
+  else if (button.dataset.retrySuction && confirm(translate('Retry using the level set on the robot? The robot may be louder.',language))) {
+    void send('queue-retry-default',{id:button.dataset.retrySuction})
   }
   else if (button.dataset.pauseRoom) {
     const duration=button.closest('.room-pause').querySelector('select').value

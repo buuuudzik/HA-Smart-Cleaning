@@ -29,7 +29,7 @@ export function inWindow(now, zone, start, end) {
 }
 
 export function quietLimit(job,settings,now,zone) {
-  if (job.mode === 'mop') return null
+  if (job.mode === 'mop' || job.useRobotSuction) return null
   if (settings.forceQuiet) return 0
   return settings.quietEnabled && inWindow(now,zone,settings.quietStart,settings.quietEnd) ? settings.quietSuction : null
 }
@@ -60,7 +60,7 @@ export function segmentServiceData(job, settings, now, zone) {
   const payload = {entity_id:job.vacuum,segments:[job.segment]}
   if (job.passes != null) payload.repeats = job.passes
   if (job.mode !== 'vacuum' && job.water != null) payload.water_volume = job.water
-  if (job.mode !== 'mop' && job.suction != null) payload.suction_level = job.suction
+  if (!job.useRobotSuction && job.mode !== 'mop' && job.suction != null) payload.suction_level = job.suction
   const limit=quietLimit(job,settings,now,zone)
   if (limit != null) payload.suction_level = Math.min(payload.suction_level ?? limit,limit)
   return payload
