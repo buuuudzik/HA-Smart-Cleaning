@@ -1,4 +1,5 @@
 const translations = {
+  'Could not save schedule':['Nie udało się zapisać harmonogramu.','Zeitplan konnte nicht gespeichert werden.'],
   'Selected rooms':['Wybrane pokoje','Ausgewählte Räume'],
   'vacuumThenMop':['Najpierw odkurzanie, potem mycie','Erst saugen, dann wischen'],
   'Sequential option':['Opcja odkurzania, a potem mycia','Option Erst saugen, dann wischen'],

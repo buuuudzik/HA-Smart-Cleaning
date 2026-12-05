@@ -115,3 +115,14 @@ li {padding:.3rem}
   .queue-controls {display:grid;width:100%;grid-template-columns:minmax(0,1fr)}
   .queue-controls button {justify-content:center}
 }
+.overview-controls,.overview-status,.overview-schedule,.overview-switch,.overview-hours {display:flex;align-items:center}
+.overview-controls {justify-content:space-between;gap:.65rem 1rem;flex-wrap:wrap;padding:.65rem .85rem}
+.overview-status,.overview-schedule {gap:.6rem 1rem;flex-wrap:wrap}
+.overview-queue,.overview-switch,.overview-hours {display:inline-flex;align-items:center;gap:.45rem}
+.overview-queue,.overview-hours {color:var(--muted)}
+.overview-switch {cursor:pointer;font-weight:600}
+.overview-switch input[role=switch] {appearance:none;width:2.2rem;height:1.25rem;margin:0;padding:0;border-radius:20px;background:var(--line);display:grid;align-items:center;cursor:pointer}
+.overview-switch input[role=switch]::before {content:"";width:.85rem;height:.85rem;margin-inline-start:.14rem;border-radius:50%;background:var(--paper)}
+.overview-switch input[role=switch]:checked {background:var(--accent);border-color:var(--accent);justify-items:end}
+.overview-switch input[role=switch]:checked::before {margin-inline:0 .14rem}
+.overview-hours input {padding:.25rem .4rem;color:var(--ink);font-variant-numeric:tabular-nums}

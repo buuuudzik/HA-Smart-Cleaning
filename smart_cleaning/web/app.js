@@ -99,14 +99,62 @@ function setup() {
   ${needsMode ? `<p>${t('Choose the Dreame cleaning mode entity and map at least one mode.')}</p>${action('Configure robot','data-tab="settings"','settings')}` : ''}
   ${missing ? `<p>${t('Imported rooms need a segment from the Dreame map.')}</p>${action('Assign room segments','data-tab="rooms"','rooms')}` : ''}</section>`
 }
+const schedulePending = new Set()
+
 function schedule() {
   const {enabled,start,end} = model.settings
-  return `<form class="panel" id="schedule-form"><h2>${icon('clock')} ${t('Automation schedule')}</h2>
-    <div class="fields">
-    ${checkbox('enabled',enabled,'Automatic cleaning')}
-    ${field('Start time',input('start',start,'time','required'))}
-    ${field('End time',input('end',end,'time','required'))}</div>
-    <button class="primary">${icon('check')}${t('Save')}</button></form>`
+  const robot = model.connected ? model.robot : 'Offline'
+  const moving = robot === 'cleaning' || robot === 'returning'
+  return `<section class="panel overview-controls">
+    <div class="overview-status">
+      <span class="robot-state ${moving?'in-motion':''}">${icon('robot')} <strong>${robot ? t(robot) : '—'}</strong></span>
+      <span class="overview-queue" aria-label="${t('Pending')}: ${model.queue.length}">${icon('list')} ${t('Pending')} <strong>${model.queue.length}</strong></span>
+    </div>
+    <div class="overview-schedule">
+      <label class="overview-switch">
+        <input id="schedule-enabled" data-schedule="enabled" type="checkbox" role="switch" ${enabled?'checked':''} ${schedulePending.has('enabled')?'disabled':''}>
+        <span>${t('Automatic cleaning')}</span>
+      </label>
+      <div class="overview-hours" role="group" aria-label="${t('Automation schedule')}">
+        ${icon('clock')}
+        <input id="schedule-start" data-schedule="start" type="time" aria-label="${t('Start time')}" value="${escape(start)}" ${schedulePending.has('start')?'disabled':''}>
+        <span aria-hidden="true">–</span>
+        <input id="schedule-end" data-schedule="end" type="time" aria-label="${t('End time')}" value="${escape(end)}" ${schedulePending.has('end')?'disabled':''}>
+      </div>
+    </div>
+  </section>`
+}
+
+async function changeSchedule(control) {
+  const key=control.dataset.schedule
+  if (schedulePending.has(key)) return
+  const value=key==='enabled' ? control.checked : control.value
+  if (value === model.settings[key]) return
+  if (key !== 'enabled' && !value) {
+    control.value=model.settings[key]
+    return
+  }
+  schedulePending.add(key)
+  control.disabled=true
+  try {
+    const response=await fetch('api/action',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'schedule',value:{[key]:value}}),
+    })
+    if (!response.ok) throw new Error((await response.json()).error)
+    model.settings[key]=value
+  } catch (error) {
+    notify(error.message || 'Could not save schedule')
+  } finally {
+    schedulePending.delete(key)
+    const field=node('schedule-'+key)
+    if (field) {
+      if (key==='enabled') field.checked=model.settings.enabled
+      else field.value=model.settings[key]
+      field.disabled=false
+    }
+    void refresh()
+  }
 }
 
 function roomCard(room,pick) {
@@ -149,10 +197,8 @@ function queueToolbar() {
   </div>`
 }
 function overview() {
-  const metric = (label,value) => `<div class="metric"><span class="muted">${t(label)}</span><strong>${value}</strong></div>`
-  return `<div class="metrics">${metric('Robot',`<span class="robot-state ${model.robot==='cleaning' || model.robot==='returning'?'in-motion':''}">${icon('robot')}${model.robot ? t(model.robot) : '—'}</span>`)}${metric('Automation',t(model.settings.enabled?'On':'Off'))}${metric('Pending',model.queue.length)}</div>
+  return `${schedule()}
   ${setup()}
-  ${schedule()}
   ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
   <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
@@ -430,7 +476,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = current==='widgets' || edit || node('floor-plan')?.dataset.loading || node('schedule-form')?.dataset.dirty || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const editing = current==='widgets' || edit || node('floor-plan')?.dataset.loading || schedulePending.size || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   const roomForm=node('room-form')
   if (roomForm && model?.map && JSON.stringify(previous?.map) !== JSON.stringify(model.map)) {
     const {segment,segmentMap,selectMap}=roomForm.elements
@@ -485,6 +531,7 @@ document.addEventListener('click',event => {
 })
 
 document.addEventListener('change',({target}) => {
+  if (target.dataset.schedule) {void changeSchedule(target);return}
   const room = target.dataset.room
   if (room) {
     if (target.checked) chosen.add(room)
@@ -541,7 +588,6 @@ function suggestModes() {
 
 document.addEventListener('input',({target}) => {
   if (target.form?.id === 'room-form' && target.name==='segment') target.form.elements.selectMap.value=''
-  if (target.form?.id === 'schedule-form') target.form.dataset.dirty='true'
   if (target.form?.id !== 'settings-form') return
   target.form.dataset.dirty='true'
   if (target.name==='modeEntity') {
@@ -561,18 +607,12 @@ document.addEventListener('submit',async event => {
     catch {notify('Unsupported Smart Cleaning backup')}
     return
   }
-  if (!['settings-form','room-form','schedule-form'].includes(form.id)) return
+  if (!['settings-form','room-form'].includes(form.id)) return
   event.preventDefault()
   const value=Object.fromEntries(new FormData(form))
   value.enabled=form.elements.enabled.checked
   if (form.id==='room-form') void send('room',{...value,ignoreShortPresence:form.elements.ignoreShortPresence.checked,selectMap:value.selectMap==='yes',id:edit.id},()=>{edit=null})
-  else if (form.id==='schedule-form') {
-    if (value.enabled && (!model.settings.vacuum || !model.settings.modeEntity || !modes.some(key=>model.settings[key+'Option']))) {
-      notify('Configure the robot and cleaning mode first')
-      return
-    }
-    void send('schedule',value)
-  } else void send('settings',{...value,quietEnabled:form.elements.quietEnabled.checked})
+  else void send('settings',{...value,quietEnabled:form.elements.quietEnabled.checked})
 })
 
 header()
