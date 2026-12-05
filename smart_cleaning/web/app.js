@@ -143,6 +143,41 @@ function segmentMessage() {
   return [escape(model.map.name),model.segments.length ? '' : t('Dreame has not provided a room list for the active map.')].filter(Boolean).join(' · ')
 }
 
+function sensorIds(value) {
+  return [...new Set((value ?? '').split(/[\s,]+/).filter(Boolean))]
+}
+
+function sensorRows(value) {
+  const ids=sensorIds(value)
+  if (!ids.length) return `<li class="muted">${t('No presence sensors added')}</li>`
+  const entities=new Map(model.entities.map(entity=>[entity.id,entity]))
+  return ids.map(id=>{
+    const entity=entities.get(id)
+    return `<li class="sensor-row"><div><strong>${escape(entity?.name || id)}</strong>
+      ${entity?.name ? `<small>${escape(id)}</small>` : ''}</div>
+      <span class="tag">${t(entity?.state ?? 'unknown')}</span>
+      <button type="button" class="sensor-remove" data-remove-sensor="${escape(id)}"
+        aria-label="${t('Remove')} ${escape(entity?.name || id)}" title="${t('Remove')}"><span aria-hidden="true">×</span></button></li>`
+  }).join('')
+}
+
+function changeSensors(id,remove=false) {
+  const picker=node('sensor-pick')
+  if (!id) return
+  if (!remove && !/^(binary_sensor|switch)\.[a-z0-9_]+$/.test(id)) return notify('Choose or enter a valid presence entity')
+  const stored=node('room-form').elements.sensors
+  const ids=sensorIds(stored.value)
+  if (!remove && ids.includes(id)) {
+    picker.value=''
+    picker.focus()
+    return notify('Entity already added')
+  }
+  stored.value=(remove ? ids.filter(item=>item!==id) : [...ids,id]).join(', ')
+  node('sensor-list').innerHTML=sensorRows(stored.value)
+  if (!remove) picker.value=''
+  picker.focus()
+}
+
 function roomEditor() {
   const room = edit
   const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
@@ -159,8 +194,18 @@ function roomEditor() {
     ${explain('segment','Map segment ID',input('segment',room.segment,'number','min="1" max="255"'),'Segment ID help')}
     ${explain('door','Door contact',input('door',room.door,'text','list="door-options"'),'Door contact help')}
     <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
-    ${explain('sensors','Motion or presence sensors',input('sensors',room.sensors,'text','maxlength="2000"'),'Presence sensors help',true)}
-    ${explain('picker','Add sensor',`<input id="sensor-pick" list="presence-options" autocomplete="off"><datalist id="presence-options">${entityOptions('binary_sensor')}${entityOptions('switch')}</datalist>`,'Add sensor help',true)}
+    <div class="room-field full">
+      <span class="muted" id="sensor-heading">${t('Motion or presence sensors')}</span>
+      <input type="hidden" name="sensors" value="${escape(room.sensors)}">
+      <ul class="sensor-list" id="sensor-list" aria-labelledby="sensor-heading" aria-describedby="sensor-help" aria-live="polite">${sensorRows(room.sensors)}</ul>
+      <small id="sensor-help">${t('Presence sensors help')}</small>
+      <div class="sensor-picker">
+        <label><span>${t('Find a presence entity')}</span><input id="sensor-pick" list="presence-options" autocomplete="off" aria-describedby="room-help-picker"></label>
+        ${action('Add sensor','id="sensor-add"','plus')}
+        <datalist id="presence-options">${entityOptions('binary_sensor')}${entityOptions('switch')}</datalist>
+      </div>
+      <small id="room-help-picker">${t('Add sensor help')}</small>
+    </div>
     <div class="room-field">${checkbox('ignoreShortPresence',room.ignoreShortPresence,'Allow cleaning during short presence').replace('<input ','<input aria-describedby="room-help-short-presence" ')}
     <small id="room-help-short-presence">${t('Short presence help')}</small></div>
     ${explain('threshold','Minimum presence signal (sec)',input('shortPresenceSeconds',room.shortPresenceSeconds ?? model.roomDefaults.shortPresenceSeconds,'number','required min="1" max="3600"'),'Presence threshold help')}
@@ -356,6 +401,8 @@ document.addEventListener('click',event => {
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
+  else if (button.dataset.removeSensor) changeSensors(button.dataset.removeSensor,true)
+  else if (button.id==='sensor-add') changeSensors(node('sensor-pick').value.trim())
   else if (button.id==='suggest-modes') suggestModes()
   else if (button.id==='enqueue') {
     if (!model.settings.modeEntity || !model.settings[mode+'Option']) return notify('Configure the selected cleaning mode in Settings')
@@ -386,11 +433,12 @@ document.addEventListener('change',({target}) => {
   else if (target.id==='result-filter') {resultFilter=target.value;render()}
   else if (target.id==='log-filter') {logFilter=target.value;render()}
   else if (target.name==='mode' && current==='overview') mode=target.value
-  else if (target.id==='sensor-pick' && target.value) {
-    const sensors=node('room-form').elements.sensors
-    sensors.value=[...new Set([...sensors.value.split(/[\s,]+/).filter(Boolean),target.value])].join(', ')
-    target.value=''
-  }
+})
+
+document.addEventListener('keydown',event => {
+  if (event.target.id !== 'sensor-pick' || event.key !== 'Enter' || event.isComposing) return
+  event.preventDefault()
+  changeSensors(event.target.value.trim())
 })
 
 function suggestModes() {
