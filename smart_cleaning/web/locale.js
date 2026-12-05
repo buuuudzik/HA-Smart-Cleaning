@@ -1,4 +1,7 @@
 const translations = {
+  'In queue':['W kolejce','In der Warteschlange'],
+  'Robot returning':['Robot wraca do stacji','Roboter kehrt zur Station zurück'],
+  'Robot paused':['Sprzątanie wstrzymane','Reinigung pausiert'],
   'Room cleaning order':['Kolejność sprzątania pokojów','Reinigungsreihenfolge der Räume'],
   'The robot will clean these rooms in the order shown.':['Robot posprząta pokoje w kolejności z listy.','Der Roboter reinigt die Räume in der angezeigten Reihenfolge.'],
   'quick':['Quick (szybkie odkurzanie i mycie)','Quick (schnell saugen und wischen)','Quick (fast vacuum and mop)'],

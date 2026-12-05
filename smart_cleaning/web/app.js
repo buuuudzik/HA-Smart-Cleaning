@@ -211,7 +211,24 @@ function quickRoomActions(room) {
   </div>`
 }
 
+function roomCleaningStatus(room, active) {
+  const waiting=model.queue.map((job,index)=>({job,index})).filter(({job})=>job.roomId===room.id)
+  if (!active && !waiting.length) return ''
+  const moving=active?.startedAt && (model.robot==='cleaning' || model.robot==='returning')
+  const status=active?.startedAt
+    ? model.robot==='returning' ? 'Robot returning' : model.robot==='paused' ? 'Robot paused' : 'Cleaning now'
+    : active?.accepted ? 'Command accepted — waiting for the robot to start' : 'Waiting for robot confirmation'
+  return `<div class="room-job-status">
+    ${active?`<div class="room-job-active"><strong class="robot-state ${moving?'in-motion':''}">${icon('robot')}${t(status)}</strong>
+      <small>${t(active.mode)}${active.profile?' · '+escape(active.profile):''}</small>
+      ${active.startedAt?jobProgress(active):''}</div>`:''}
+    ${waiting.map(({job,index})=>`<div class="room-job-waiting">
+      <strong>${icon('list')}${t('In queue')} #${index+1}</strong><small>${t(job.mode)}</small>
+    </div>`).join('')}
+  </div>`
+}
 function roomCard(room,pick) {
+  const active=model.active?.roomId===room.id ? model.active : null
   const segmentLabel = !pick || room.segmentProblem
     ? room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment
     : ''
@@ -219,7 +236,8 @@ function roomCard(room,pick) {
   return `<article class="room"><div class="room-title">
     ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segmentProblem?'disabled':''} ${chosen.has(room.id)?'checked':''}>${roomIcon(room.icon)}<strong>${escape(room.name)}</strong></label>` : `<h3 class="room-name">${roomIcon(room.icon)}${escape(room.name)}</h3>`}
     <span class="tag">${t(room.occupancy)}</span></div>
-    <p class="muted">${t(room.rule.reason)}</p>
+    ${roomCleaningStatus(room,active)}
+    ${active?'':`<p class="muted">${t(room.rule.reason)}</p>`}
     ${pick && room.segmentProblem ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
     ${mapLabel ? `<small>${mapLabel}</small>` : ''}
     <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>

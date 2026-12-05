@@ -169,3 +169,9 @@ li {padding:.3rem}
 .queue-order-dialog li {padding:.37rem 0;border-bottom:1px solid var(--line)}
 .queue-order-row {display:flex;justify-content:space-between;align-items:center;gap:.45rem}
 .queue-order-dialog > .actions {justify-content:flex-end}
+.room-job-status {display:grid;gap:.35rem;margin-bottom:.6rem}
+.room-job-active,.room-job-waiting {display:grid;gap:.2rem;padding:.45rem .55rem;border-radius:8px}
+.room-job-active {background:var(--soft);border:1px solid var(--accent)}
+.room-job-waiting {background:var(--bg);border:1px solid var(--line)}
+.room-job-waiting strong {display:flex;align-items:center;gap:.4rem}
+.room-job-active p {margin:0}
