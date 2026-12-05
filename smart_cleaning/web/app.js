@@ -23,7 +23,7 @@ const tabs = [
 const modes = ['vacuum','mop','both','vacuumThenMop']
 const results = ['completed','partial','unverified','failed']
 const chosen = new Set()
-let current = 'overview', sub = 'History', mode = 'vacuum', roomFilter = '', resultFilter = '', logFilter = ''
+let current = 'overview', sub = 'History', mode, roomFilter = '', resultFilter = '', logFilter = ''
 let model, edit, online = false, language = 'en', refreshRunning = false, sending = false
 let preference = localStorage.getItem('smart-cleaning-language') || 'auto'
 const progressDetailsKey = 'smart-cleaning-room-progress-details'
@@ -149,7 +149,11 @@ async function changeSchedule(control) {
     return
   }
   schedulePending.add(key)
-  control.disabled=true
+  const fields = () => document.querySelectorAll(`[data-schedule="${key}"]`)
+  for (const field of fields()) {
+    field.disabled=true
+    if (toggle) field.checked=value
+  }
   try {
     const response=await fetch('api/action',{
       method:'POST',headers:{'Content-Type':'application/json'},
@@ -161,8 +165,7 @@ async function changeSchedule(control) {
     notify(error.message || 'Could not save schedule')
   } finally {
     schedulePending.delete(key)
-    const field=node('schedule-'+key)
-    if (field) {
+    for (const field of fields()) {
       if (toggle) field.checked=model.settings[key]
       else field.value=model.settings[key]
       field.disabled=false
@@ -237,7 +240,9 @@ function availableModes() {
 }
 function queueToolbar() {
   const values=availableModes()
-  if (!values.includes(mode)) mode=values[0]
+  if (!values.includes(mode)) {
+    mode=model.settings.bothOption ? 'both' : values.find(key=>model.settings[key+'Option']) ?? 'both'
+  }
   const count=selectedRooms().length
   return `<div class="queue-toolbar">
     <div class="queue-selection" aria-live="polite">
@@ -246,6 +251,8 @@ function queueToolbar() {
     </div>
     <div class="queue-controls">
       ${field('Cleaning mode',select('mode',values,mode))}
+      <label class="queue-quiet"><input data-schedule="forceQuiet" type="checkbox" ${model.settings.forceQuiet?'checked':''} ${schedulePending.has('forceQuiet')?'disabled':''}>
+        <span>${t('Force quiet cleaning')}</span></label>
       ${action('Add to queue','id="enqueue" class="primary"'+(count?'':' disabled'),'plus')}
     </div>
   </div>`

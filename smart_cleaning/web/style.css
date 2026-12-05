@@ -161,3 +161,5 @@ li {padding:.3rem}
 .queue-item:last-child {border-bottom:0}
 .queue-item .actions {margin-top:.35rem}
 .queue-move {justify-content:center;min-width:2.5rem}
+.queue-controls .queue-quiet {display:flex;align-items:center;gap:.35rem;min-height:2.65rem;cursor:pointer}
+.queue-quiet input {margin:0}
