@@ -81,3 +81,14 @@ test('imported rooms require a segment and, when configured, an open door for au
   states.set(room.door,{state:'on'})
   assert.equal(rule(data,room,states,minute,'UTC').reason,'Ready')
 })
+
+test('room progress exposes the exact counters used by the automatic rule', async () => {
+  const {roomProgress} = await import('../smart_cleaning/model.mjs')
+  const room = {...roomDefaults,activity:15,vacant:10,interval:1}
+  const progress = roomProgress(room,{ms:3*minute,vacantAt:25*minute,lastAttempt:20*minute},30*minute)
+  assert.deepEqual(progress,{
+    activity:{elapsed:3*minute,target:15*minute},
+    vacancy:{elapsed:5*minute,target:10*minute},
+    interval:{elapsed:10*minute,target:60*minute},
+  })
+})

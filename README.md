@@ -15,6 +15,12 @@ Smart Cleaning is a Home Assistant app for scheduling Dreame room cleaning direc
 5. In **Overview**, select one or several rooms, choose a cleaning mode, then select **Add to queue**. Manual jobs are ordered by room priority within each submission and go ahead of new automatic jobs. Manual jobs bypass the schedule and occupancy checks.
 6. In **Queue**, follow the current job, remove waiting jobs, or request a return to the dock. **History & logs** contains job history, per-mode statistics and execution logs.
 
+## Room names and progress
+
+The room display name is freely editable. You can also save the name shown on the Dreame map for reference. The numeric **Map segment ID** selects the physical room when Smart Cleaning calls Dreame.
+
+In **Overview**, set the automation switch and time window. Room progress bars show the remaining occupied time, vacancy wait and minimum interval between attempts. For a running job, the estimated time remaining uses the average of confirmed runs for that room and cleaning mode when there is enough data for an estimate.
+
 ## Configuration backup
 
 Under **Settings → Configuration backup**, download a JSON copy of the robot settings and rooms or restore one. Import replaces the configuration, preserves the job history and leaves global automation paused. A room without a segment ID can be imported and edited. Enter its actual Dreame segment ID before running it.

@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -144,7 +144,10 @@ async function dispatch(job, now) {
       throw new Error('The room is no longer vacant')
     }
     if (!connected || data.active !== active) return
-    if (job.source === 'auto' && !inWindow(Date.now(),timezone,settings.start,settings.end)) throw new Error('Outside cleaning hours')
+    if (job.source === 'auto') {
+      if (!data.settings.enabled || !room?.enabled) throw new Error('Automation disabled')
+      if (!inWindow(Date.now(),timezone,data.settings.start,data.settings.end)) throw new Error('Outside cleaning hours')
+    }
     active.segmentRequested = true
     save()
     segmentCommand = true
@@ -231,7 +234,7 @@ function readSettings(value) {
 }
 function readRoom(value,id) {
   const room = {
-    id, name:text(value.name),
+    id, name:text(value.name), robotName:text(value.robotName ?? ''),
     segment:value.segment === null || value.segment === '' ? null : bounded(value.segment,1,255),
     sensors:text(value.sensors,2000).split(/[\s,]+/).filter(Boolean)
       .map(id => entity(id,id.startsWith('switch.') ? 'switch' : 'binary_sensor')).join(', '),
@@ -284,15 +287,18 @@ async function body(req) {
 
 function summary() {
   const now = Date.now()
+  const stats = statistics(data.history)
+  const average = data.active && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
   return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,
-    robot:states.get(data.settings.vacuum)?.state,queue:data.queue,active:data.active,
+    robot:states.get(data.settings.vacuum)?.state,queue:data.queue,active:data.active && {...data.active,average},
     rooms:data.rooms.map(room => ({...room,
-      occupancy:presence(room,states),used:Math.floor((data.activity[room.id]?.ms || 0)/minute),
+      occupancy:presence(room,states),
+      progress:roomProgress(room,data.activity[room.id],now),
       rule:connected ? rule(data,room,states,now,timezone) : {reason:'Offline'},
       lastVacuum:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'mop')?.finishedAt,
       lastMop:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'vacuum')?.finishedAt,
     })),
-    history:data.history.slice(0,200),logs:data.logs,stats:statistics(data.history),
+    history:data.history.slice(0,200),logs:data.logs,stats,
     entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select|switch)\./.test(item.entity_id))
       .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
   }
@@ -301,6 +307,14 @@ function summary() {
 async function mutate(action,value) {
   switch (action) {
     case 'restore': restoreConfiguration(value); break;
+    case 'schedule': {
+      const start = clock(value.start), end = clock(value.end)
+      const enabled = value.enabled === true
+      if (enabled && (!data.settings.vacuum || !data.settings.modeEntity)) throw new Error('Configure the robot and cleaning mode first')
+      Object.assign(data.settings,{start,end,enabled})
+      log(data,'Settings saved')
+      break
+    }
     case 'settings': {
       if (data.active || data.queue.length) throw new Error('Wait for the queue before changing robot settings')
       const next = readSettings(value)

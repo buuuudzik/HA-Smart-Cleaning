@@ -76,12 +76,37 @@ function action(label,attrs='',glyph='') {
   return `<button type="button" ${attrs}>${glyph?icon(glyph):''}${t(label)}</button>`
 }
 
+function meter(label,elapsed,target,remaining) {
+  const minutes = value => new Intl.NumberFormat(language).format(Math.ceil(value/60000))+' min'
+  return `<div class="rule-meter"><div class="meter-label"><span>${t(label)}</span><strong>${remaining ? minutes(target-elapsed) : t('Ready')}</strong></div>
+    <progress aria-label="${t(label)}" max="${target || 1}" value="${target ? elapsed : 1}"></progress>
+    <small>${minutes(elapsed)} / ${minutes(target)}</small></div>`
+}
+function jobProgress(job) {
+  if (!job?.startedAt) return ''
+  const elapsed = (job.runningMs || 0)+(job.runningAt?Math.max(0,Date.now()-job.runningAt):0)
+  if (job.average && elapsed < job.average) return meter('Estimated time remaining',elapsed,job.average,true)
+  return `<p>${t('Duration')} · ${duration(elapsed)}</p>`
+}
+function schedule() {
+  const {enabled,start,end} = model.settings
+  return `<form class="panel" id="schedule-form"><h2>${icon('clock')} ${t('Automation schedule')}</h2>
+    <div class="fields">
+    ${checkbox('enabled',enabled,'Automatic cleaning')}
+    ${field('Start time',input('start',start,'time','required'))}
+    ${field('End time',input('end',end,'time','required'))}</div>
+    <button class="primary">${icon('check')}${t('Save')}</button></form>`
+}
+
 function roomCard(room,pick) {
   return `<article class="room"><div class="room-title">
     ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segment===null?'disabled':''} ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
     <span class="tag">${t(room.occupancy)}</span></div>
     <p class="muted">${t(room.rule.reason)}</p>
-    <dl><div><dt>${t('Occupied time')}</dt><dd>${room.used} min</dd></div>
+    <small>${[escape(room.robotName), room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment].filter(Boolean).join(' · ')}</small>
+    <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>
+      meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed)).join('')}</div>
+    <dl>
     <div><dt>${t('Last vacuumed')}</dt><dd>${date(room.lastVacuum)}</dd></div>
     <div><dt>${t('Last mopped')}</dt><dd>${date(room.lastMop)}</dd></div></dl>
     ${pick?'':`<div class="actions">${action('Edit','data-edit="'+room.id+'"','settings')}${action('Remove','data-remove="'+room.id+'"')}</div>`}</article>`
@@ -89,6 +114,8 @@ function roomCard(room,pick) {
 function overview() {
   const metric = (label,value) => `<div class="metric"><span class="muted">${t(label)}</span><strong>${value}</strong></div>`
   return `<div class="metrics">${metric('Robot',model.robot ? t(model.robot) : '—')}${metric('Automation',t(model.settings.enabled?'On':'Off'))}${metric('Pending',model.queue.length)}</div>
+  ${schedule()}
+  ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
   <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
   <div class="actions">${field('Cleaning mode',select('mode',modes,mode))}${action('Add to queue','id="enqueue" class="primary"'+(chosen.size?'':' disabled'),'plus')}</div></section>` :
@@ -99,7 +126,9 @@ function roomEditor() {
   const room = edit
   const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
   return `<form class="panel" id="room-form"><div class="fields">
-    ${field('Room name',input('name',room.name,'text','required maxlength="120"'))}
+    ${field('Room display name',input('name',room.name,'text','required maxlength="120"'))}
+    ${field('Name on Dreame map (optional)',input('robotName',room.robotName,'text','maxlength="120"'))}
+    <p class="muted full">${t('Dreame uses the segment ID to choose the room.')}</p>
     ${field('Map segment ID',input('segment',room.segment,'number','min="1" max="255"'))}
     ${field('Door contact',input('door',room.door,'text','list="door-options"'))}
     <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
@@ -124,7 +153,7 @@ function queue() {
     .sort((a,b) => b.rule.score-a.rule.score)
   return `<section class="panel"><h2>${t('Cleaning now')}</h2>
     ${job ? `<h3>${escape(job.name)} · ${t(job.mode)}</h3>
-    <p>${job.startedAt?duration((job.runningMs || 0)+(job.runningAt?Math.max(0,Date.now()-job.runningAt):0)):t('Waiting for robot confirmation')}</p>
+    ${job.startedAt?jobProgress(job):`<p>${t('Waiting for robot confirmation')}</p>`}
     ${action('Return to dock','data-stop="'+job.id+'"'+(job.stopRequested?' disabled':''),'robot')}` : t('No active task')}</section>
     <section class="panel"><h2>${t('Pending')}</h2>
     ${model.queue.length ? `<ol>${model.queue.map(job => `<li><strong>${escape(job.name)}</strong> · ${t(job.mode)} ${action('Remove','data-cancel="'+job.id+'"')}</li>`).join('')}</ol>` : t('No queued rooms')}</section>
@@ -215,7 +244,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = edit || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const editing = edit || node('schedule-form')?.dataset.dirty || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   if (force || !previous || (!editing && (changed || JSON.stringify(previous) !== JSON.stringify(model) || (current==='queue' && model?.active)))) render()
   else if (node('connection').dataset.online !== String(online)) header()
 }
@@ -277,6 +306,7 @@ document.addEventListener('change',({target}) => {
 })
 
 document.addEventListener('input',({target}) => {
+  if (target.form?.id === 'schedule-form') target.form.dataset.dirty='true'
   if (target.form?.id !== 'settings-form') return
   target.form.dataset.dirty='true'
   if (target.name==='modeEntity') {
@@ -296,12 +326,12 @@ document.addEventListener('submit',async event => {
     catch {notify('Unsupported Smart Cleaning backup')}
     return
   }
-  if (!['settings-form','room-form'].includes(form.id)) return
+  if (!['settings-form','room-form','schedule-form'].includes(form.id)) return
   event.preventDefault()
   const value=Object.fromEntries(new FormData(form))
   value.enabled=form.elements.enabled.checked
   if (form.id==='room-form') void send('room',{...value,id:edit.id},()=>{edit=null})
-  else void send('settings',value)
+  else void send(form.id==='schedule-form'?'schedule':'settings',value)
 })
 
 header()

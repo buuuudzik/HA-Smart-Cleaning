@@ -41,17 +41,27 @@ export function doorOpen(room,states) {
   return !room.door || states.get(room.door)?.state === 'on'
 }
 
+export function roomProgress(room, observed, now) {
+  const meter = (elapsed,target) => ({elapsed:Math.min(Math.max(0,elapsed),target),target})
+  return {
+    activity:meter(observed?.ms ?? 0,room.activity*minute),
+    vacancy:meter(observed?.vacantAt ? now-observed.vacantAt : 0,room.vacant*minute),
+    interval:meter(observed?.lastAttempt ? now-observed.lastAttempt : room.interval*60*minute,room.interval*60*minute),
+  }
+}
+
 export function rule(data, room, states, now, zone) {
   const observed = data.activity[room.id]
+  const progress = roomProgress(room,observed,now)
   if (!data.settings.enabled || !room.enabled) return {reason:'Automation disabled'}
   if (room.segment === null) return {reason:'Set a Dreame segment ID'}
   if (!doorOpen(room,states)) return {reason:'Waiting for the door to open'}
   if (!inWindow(now,zone,data.settings.start,data.settings.end)) return {reason:'Outside cleaning hours'}
   const occupancy = presence(room,states)
   if (occupancy !== 'vacant') return {reason:occupancy === 'occupied' ? 'Motion or presence detected' : 'Presence data unavailable'}
-  if (!observed?.vacantAt || now-observed.vacantAt < room.vacant*minute) return {reason:'Waiting for the room to stay empty'}
-  if (observed.ms < room.activity*minute) return {reason:'Waiting for more room use'}
-  if (observed.lastAttempt && now-observed.lastAttempt < room.interval*60*minute) return {reason:'Minimum interval between attempts'}
+  if (!observed?.vacantAt || progress.vacancy.elapsed < progress.vacancy.target) return {reason:'Waiting for the room to stay empty'}
+  if (progress.activity.elapsed < progress.activity.target) return {reason:'Waiting for more room use'}
+  if (progress.interval.elapsed < progress.interval.target) return {reason:'Minimum interval between attempts'}
   return {reason:'Ready', score:room.priority*1000 + Math.min(999,Math.floor(observed.ms/minute))}
 }
 
