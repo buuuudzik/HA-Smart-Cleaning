@@ -54,7 +54,9 @@ input[type=checkbox] {accent-color:var(--accent);width:1rem;height:1rem}
 .fields .check {display:flex;align-items:center}
 .fields .check input {width:1rem}
 .full {grid-column:1/-1}
-.table {overflow:auto}
+..history-confirmation {display:grid;gap:.35rem;margin-top:.5rem}
+.history-confirmation small {color:var(--muted)}
+table {overflow:auto}
 table {border-collapse:collapse;width:100%;text-align:start;font-size:.92rem}
 th,td {padding:.6rem .5rem;border-bottom:1px solid var(--line);text-align:start}
 th {color:var(--muted);font-weight:650}

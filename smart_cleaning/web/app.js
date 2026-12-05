@@ -96,8 +96,10 @@ function meter(label,elapsed,target,remaining,roomMeter) {
 }
 function confirmCleaningActions(item) {
   if (!item.canConfirm) return ''
-  return `<small>${t('Confirm what the robot completed')}</small><div class="actions">${['vacuum','mop','both'].map(mode =>
-    action(mode,'data-confirm-cleaning="'+escape(item.id)+'" data-confirm-mode="'+mode+'"')).join('')}</div>`
+  return `<div class="history-confirmation" role="group" aria-label="${t('Confirm what the robot completed')}">
+    <small>${t('Confirm what the robot completed')}</small>
+    <div class="actions">${['vacuum','mop','both'].map(mode =>
+    action(mode,'data-confirm-cleaning="'+escape(item.id)+'" data-confirm-mode="'+mode+'"')).join('')}</div></div>`
 }
 function jobProgress(job) {
   if (!job?.startedAt) return ''
