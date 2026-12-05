@@ -175,3 +175,4 @@ li {padding:.3rem}
 .room-job-waiting {background:var(--bg);border:1px solid var(--line)}
 .room-job-waiting strong {display:flex;align-items:center;gap:.4rem}
 .room-job-active p {margin:0}
+.queue-group {display:flex;align-items:center;gap:.45rem;margin-bottom:.3rem}

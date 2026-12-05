@@ -297,3 +297,17 @@ test('recognized Dreame presets use Quiet for vacuuming and Low Energy for combi
   assert.deepEqual(resolveCleaningProfile(options,'vacuumThenMop','',0),{option:'Deep Clean',usesQuietProfile:false})
   assert.deepEqual(resolveCleaningProfile(['Auto','Quiet'],'both','Auto',0),{option:'Auto',usesQuietProfile:false})
 })
+
+test('grouped adjacent rooms share one command only when settings match and keep per-room outcomes', async () => {
+  const {takeQueuedJob}=await import('../smart_cleaning/model.mjs')
+  const rooms=[{id:'one',name:'One',segment:1},{id:'two',name:'Two',segment:2},{id:'three',name:'Three',segment:3,passes:2}]
+  const queue=rooms.map(room=>({...makeJob(room,'vacuum','manual','vacuum.robot',minute),batchId:'group'}))
+  const job=takeQueuedJob(queue)
+  assert.deepEqual(job.members.map(member=>member.segment),[1,2])
+  assert.equal(queue.length,1)
+  const data=blank()
+  data.active={...job,accepted:true,segmentRequested:true}
+  completion(data,{entity_id:'vacuum.robot',completed:true,active_segments:[2,1],skipped_segments:[2],cleaning_time:12},2*minute)
+  assert.deepEqual(data.history.map(record=>[record.roomId,record.outcome,record.duration,record.batchDuration]),
+    [['one','completed',0,12*minute],['two','partial',0,12*minute]])
+})

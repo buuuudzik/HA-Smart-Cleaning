@@ -23,6 +23,8 @@ In **Overview**, set the automation switch and time window. Room progress bars s
 
 For transitional rooms such as hallways, turn on **Allow cleaning during short presence** in the room editor. Signals still count toward occupied time. A signal shorter than the configured threshold (60 seconds by default) does not block automatic cleaning or reset the vacancy timer. Once the signal reaches the threshold, it blocks new automatic jobs for the room. The filter uses the duration of Home Assistant's sensor signal.
 
+Selecting several rooms opens an order review. Keep **Group rooms in a single robot job** enabled to send consecutive rooms with matching mode and settings together. Dreame decides when it needs the dock. Group completion is recorded for each room when reported, with the total cycle duration kept separately from individual-room averages.
+
 ## Dreame segments and floor plan
 
 In the room editor, select a room from the active Dreame map. If the integration exposes no map list, the numeric segment field is available. If a previously selected segment disappears or the robot switches maps, Smart Cleaning flags the assignment and blocks new tasks for it until corrected. The app verifies the segment again before sending a cleaning command.

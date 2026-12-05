@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -165,9 +165,12 @@ async function restoreSuction(now) {
 async function dispatch(job, now) {
   data.active = {...job,sentAt:now,observedAt:now}
   const active = data.active
-  const activity = data.activity[job.roomId] ??= {ms:0,vacantAt:0,lastAttempt:0}
-  const previousAttempt = activity.lastAttempt
-  activity.lastAttempt = now
+  const previousAttempt=data.activity[job.roomId]?.lastAttempt ?? 0
+  for (const member of jobRooms(job)) {
+    const activity=data.activity[member.roomId] ??= {ms:0,vacantAt:0,lastAttempt:0}
+    activity.lastAttempt=now
+  }
+  const activity=data.activity[job.roomId]
   log(data,'Dispatching',job.name+' · '+job.mode)
   save()
   dispatching = true
@@ -195,24 +198,31 @@ async function dispatch(job, now) {
     }
     if (current.get(settings.modeEntity)?.state !== option) throw new Error('Dreame did not confirm the requested mode')
     if (!ready.has(current.get(job.vacuum)?.state)) throw new Error('Robot is no longer ready')
-    const room = data.rooms.find(room => room.id === job.roomId)
-    if (!room || room.segment !== job.segment || (room.segmentMap ?? '') !== (job.segmentMap ?? '')) {
-      throw new Error('Room assignment changed — queue it again')
-    }
+    const members=jobRooms(job)
+    const rooms=members.map(member=>{
+      const room=data.rooms.find(room=>room.id===member.roomId)
+      if (!room || room.segment!==member.segment || (room.segmentMap ?? '')!==(member.segmentMap ?? '')) {
+        throw new Error('Room assignment changed — queue it again')
+      }
+      return room
+    })
+    const room=rooms[0]
     let map = dreameMap(current.get(job.vacuum))
     if (!map.known) {
       const result = await refreshCatalog(true)
       map = nativeDreameMap(result,current.get(job.vacuum))
     }
-    const problem = segmentProblem(room,map)
-    if (problem) throw new Error(problem)
+    for (const room of rooms) {
+      const problem=segmentProblem(room,map)
+      if (problem) throw new Error(problem)
+    }
     const services = await ha.call('get_services',{})
     let service = 'vacuum_clean_segment', domain = 'dreame_vacuum', nativeArea
     if (!services.dreame_vacuum?.vacuum_clean_segment) {
       if (!services.vacuum?.clean_area) throw new Error('Home Assistant has no room cleaning action for this robot')
       const entry = await ha.call('config/entity_registry/get',{entity_id:job.vacuum})
-      nativeArea = mappedCleaningArea(entry?.options?.vacuum?.area_mapping,map,job.segment)
-      if (!nativeArea) throw new Error('Map this segment to its own Home Assistant area before cleaning')
+      nativeArea = members.map(member=>mappedCleaningArea(entry?.options?.vacuum?.area_mapping,map,member.segment))
+      if (nativeArea.some(area=>!area)) throw new Error('Map this segment to its own Home Assistant area before cleaning')
       service = 'clean_area'
       domain = 'vacuum'
     }
@@ -229,6 +239,7 @@ async function dispatch(job, now) {
       if (!inWindow(Date.now(),timezone,data.settings.start,data.settings.end)) throw new Error('Outside cleaning hours')
     }
     const payload = segmentServiceData(job,data.settings,now,timezone)
+    payload.segments=members.map(member=>member.segment)
     if (profile.usesQuietProfile) delete payload.suction_level
     active.profile=option
     if (nativeArea && (payload.water_volume != null || payload.repeats != null)) {
@@ -274,7 +285,7 @@ async function dispatch(job, now) {
     active.segmentRequested = true
     save()
     segmentCommand = true
-    await call(domain,service,nativeArea ? {entity_id:job.vacuum,cleaning_area_id:[nativeArea]} : payload)
+    await call(domain,service,nativeArea ? {entity_id:job.vacuum,cleaning_area_id:nativeArea} : payload)
     if (data.active === active) active.accepted = true
     save()
   } catch (error) {
@@ -318,7 +329,7 @@ function evaluate() {
   }
   if (now-persistedAt >= minute) save()
   if (!ready.has(states.get(settings.vacuum)?.state) || now-data.dockedAt < settings.cooldown*minute) return
-  const manual = data.queue.shift()
+  const manual = takeQueuedJob(data.queue)
   if (manual) {
     void dispatch(manual,now)
     return
@@ -491,7 +502,7 @@ function summary(includePlan) {
   const map = currentMap()
   const stats = statistics(data.history)
   const cleaningHistory = roomCleaningHistory(data.history,now,timezone)
-  const average = data.active && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
+  const average = data.active && !data.active.members && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
   return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,map,segments:map.segments,availableModes:modes.filter(mode=>modeOption(mode)),
     floorPlan:includePlan ? data.floorPlan : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
@@ -517,7 +528,7 @@ function dashboard() {
     modes:view.availableModes,
     rooms:view.rooms.map(({id,name,icon,enabled,mode,occupancy,segmentProblem,rule,lastVacuum,lastMop,progress})=>
       ({id,name,icon,enabled,mode,occupancy,segmentProblem,rule:rule.reason,lastVacuum,lastMop,progress})),
-    active:view.active && {id:view.active.id,roomId:view.active.roomId,name:view.active.name,mode:view.active.mode,stopRequested:view.active.stopRequested},
+    active:view.active && {id:view.active.id,roomId:view.active.roomId,roomIds:jobRooms(view.active).map(room=>room.roomId),name:view.active.name,mode:view.active.mode,stopRequested:view.active.stopRequested},
     queue:view.queue.map(({id,roomId,name,mode})=>({id,roomId,name,mode})),
     finish:view.route.finish,
   }
@@ -593,7 +604,7 @@ async function mutate(action,value) {
       break
     }
     case 'remove': {
-      if ([...data.queue,data.active].some(job => job?.roomId === value.id)) throw new Error('Room has pending work')
+      if ([...data.queue,...jobRooms(data.active)].some(job => job.roomId === value.id)) throw new Error('Room has pending work')
       data.rooms = data.rooms.filter(room => room.id !== value.id)
       delete data.activity[value.id]
       data.floorPlan.shapes=data.floorPlan.shapes.filter(shape=>shape.roomId!==value.id)
@@ -619,8 +630,12 @@ async function mutate(action,value) {
         if (problem) throw new Error(problem)
       }
       if (value.preserveOrder !== true) rooms.sort((a,b) => b.priority-a.priority)
-      const jobs = rooms.filter(room => ![...data.queue,data.active].some(job => job?.roomId === room.id && job?.mode === value.mode))
+      const jobs = rooms.filter(room => ![...data.queue,...jobRooms(data.active)].some(job => job.roomId === room.id && job?.mode === value.mode))
         .map(room => ({...makeJob(room,value.mode,'manual',data.settings.vacuum,Date.now()),...(value.useRobotSuction===true ? {useRobotSuction:true} : {})}))
+      if (value.groupRooms===true && jobs.length>1) {
+        const batchId=randomUUID()
+        for (const job of jobs) job.batchId=batchId
+      }
       data.queue.push(...jobs)
       if (jobs.length) log(data,'Rooms queued',jobs.map(job => job.name).join(', '))
       break
@@ -631,7 +646,7 @@ async function mutate(action,value) {
       const job=data.queue[index]
       if (value.mode !== undefined) {
         if (!modes.includes(value.mode) || !modeOption(value.mode)) throw new Error('Configure the selected cleaning mode in Settings')
-        if ([data.active,...data.queue].some(other=>other && other!==job && other.roomId===job.roomId && other.mode===value.mode)) {
+        if ([...jobRooms(data.active),...data.queue].some(other=>other && other!==job && other.roomId===job.roomId && other.mode===value.mode)) {
           throw new Error('A job with this mode already exists for the room')
         }
         job.mode=value.mode

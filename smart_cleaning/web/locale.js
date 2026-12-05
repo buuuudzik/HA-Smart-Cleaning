@@ -1,4 +1,7 @@
 const translations = {
+  'Group rooms in a single robot job':['Grupuj pokoje w jednym zadaniu robota','Räume in einer Roboteraufgabe gruppieren'],
+  'Rooms with matching settings can share one cycle. The robot decides when to dock.':['Pokoje z takimi samymi ustawieniami mogą dzielić jeden cykl. O powrocie do stacji decyduje robot.','Räume mit gleichen Einstellungen können einen Zyklus teilen. Der Roboter entscheidet über die Rückkehr zur Station.'],
+  'Part of active cleaning group':['W trwającym sprzątaniu grupowym','Teil der laufenden Gruppenreinigung'],
   'In queue':['W kolejce','In der Warteschlange'],
   'Robot returning':['Robot wraca do stacji','Roboter kehrt zur Station zurück'],
   'Robot paused':['Sprzątanie wstrzymane','Reinigung pausiert'],

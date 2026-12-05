@@ -216,19 +216,19 @@ function roomCleaningStatus(room, active) {
   if (!active && !waiting.length) return ''
   const moving=active?.startedAt && (model.robot==='cleaning' || model.robot==='returning')
   const status=active?.startedAt
-    ? model.robot==='returning' ? 'Robot returning' : model.robot==='paused' ? 'Robot paused' : 'Cleaning now'
+    ? model.robot==='returning' ? 'Robot returning' : model.robot==='paused' ? 'Robot paused' : active.members ? 'Part of active cleaning group' : 'Cleaning now'
     : active?.accepted ? 'Command accepted — waiting for the robot to start' : 'Waiting for robot confirmation'
   return `<div class="room-job-status">
     ${active?`<div class="room-job-active"><strong class="robot-state ${moving?'in-motion':''}">${icon('robot')}${t(status)}</strong>
       <small>${t(active.mode)}${active.profile?' · '+escape(active.profile):''}</small>
-      ${active.startedAt?jobProgress(active):''}</div>`:''}
+      ${active.startedAt && !active.members?jobProgress(active):''}</div>`:''}
     ${waiting.map(({job,index})=>`<div class="room-job-waiting">
       <strong>${icon('list')}${t('In queue')} #${index+1}</strong><small>${t(job.mode)}</small>
     </div>`).join('')}
   </div>`
 }
 function roomCard(room,pick) {
-  const active=model.active?.roomId===room.id ? model.active : null
+  const active=(model.active?.roomId===room.id || model.active?.members?.some(member=>member.roomId===room.id)) ? model.active : null
   const segmentLabel = !pick || room.segmentProblem
     ? room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment
     : ''
@@ -273,6 +273,7 @@ function queueOrderRows() {
 function openQueueOrder(rooms) {
   queueDraft=[...rooms].sort((a,b)=>b.priority-a.priority).map(room=>room.id)
   node('queue-order-list').innerHTML=queueOrderRows()
+  node('queue-group-rooms').checked=true
   node('queue-order').showModal()
 }
 
@@ -319,6 +320,9 @@ function overview() {
     <h2 id="queue-order-title">${t('Room cleaning order')}</h2>
     <p class="muted">${t('The robot will clean these rooms in the order shown.')}</p>
     <ol id="queue-order-list"></ol>
+    <label class="queue-group"><input id="queue-group-rooms" type="checkbox" checked aria-describedby="queue-group-hint">
+      <strong>${t('Group rooms in a single robot job')}</strong></label>
+    <p id="queue-group-hint" class="muted">${t('Rooms with matching settings can share one cycle. The robot decides when to dock.')}</p>
     <div class="actions">${action('Cancel','id="queue-order-cancel"')}${action('Add to queue','id="queue-order-confirm" class="primary"','plus')}</div>
   </dialog></section>` :
   `<p>${t('Add a room to get started.')}</p>${action('Add room','data-tab="rooms"','plus')}`}`
@@ -447,7 +451,7 @@ function queuedRoom(job,index) {
 }
 function queue() {
   const job = model.active
-  const candidates = model.rooms.filter(room => room.rule.score !== undefined && job?.roomId !== room.id)
+  const candidates = model.rooms.filter(room => room.rule.score !== undefined && job?.roomId !== room.id && !job?.members?.some(member=>member.roomId===room.id))
     .sort((a,b) => b.rule.score-a.rule.score)
   return `<section class="panel"><h2>${t('Cleaning now')}</h2>
     ${job ? `<h3>${escape(job.name)} · ${t(job.mode)}${job.profile?' · '+escape(job.profile):''}</h3>
@@ -715,7 +719,7 @@ document.addEventListener('click',event => {
   else if (button.id==='queue-order-cancel') node('queue-order').close()
   else if (button.id==='queue-order-confirm') {
     node('queue-order').close()
-    void send('queue',{ids:queueDraft,mode,preserveOrder:true},()=>chosen.clear())
+    void send('queue',{ids:queueDraft,mode,preserveOrder:true,groupRooms:node('queue-group-rooms').checked},()=>chosen.clear())
   }
   else if (button.id==='enqueue') {
     if (!model.settings.modeEntity || !model.availableModes.includes(mode)) return notify('Configure the selected cleaning mode in Settings')

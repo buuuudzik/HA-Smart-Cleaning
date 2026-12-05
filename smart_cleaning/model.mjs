@@ -185,25 +185,49 @@ export function makeJob(room, mode, source, vacuum, now) {
   return {id:randomUUID(),roomId:room.id,name:room.name,segment:room.segment,segmentMap:room.segmentMap ?? '',passes:room.passes,suction:room.suction,water:room.water,mode,source,vacuum,queuedAt:now}
 }
 
+export function jobRooms(job) {
+  return job?.members ?? (job ? [job] : [])
+}
+
+export function takeQueuedJob(queue) {
+  const first=queue.shift()
+  if (!first?.batchId) return first
+  const members=[first]
+  while (queue[0]?.batchId===first.batchId && ['mode','vacuum','segmentMap','passes','suction','water','useRobotSuction']
+    .every(key=>(queue[0][key] ?? null)===(first[key] ?? null)) &&
+    !members.some(member=>member.roomId===queue[0].roomId)) {
+    members.push(queue.shift())
+  }
+  return members.length===1 ? first : {...first,members,name:members.map(member=>member.name).join(' → ')}
+}
+
 export function log(data, message, detail = '', level = 'info', now = Date.now()) {
   data.logs.unshift({at:now,level,message,detail})
   data.logs.length = Math.min(400,data.logs.length)
 }
 
-export function finish(data, outcome, reason, now) {
+export function finish(data, outcome, reason, now, skipped = []) {
   const job = data.active
   data.active = null
   const duration = (job.runningMs || 0) + (job.runningAt ? Math.max(0,now-job.runningAt) : 0)
-  const record = {...job,outcome,reason,finishedAt:now,duration}
-  data.history.unshift(record)
+  const {members,...group}=job
+  const records=jobRooms(job).map(member=>{
+    const missed=outcome==='completed' && skipped.includes(member.segment)
+    return {...group,id:member.id,roomId:member.roomId,name:member.name,segment:member.segment,
+      outcome:missed?'partial':outcome,reason:missed?'Dreame skipped this segment':reason,finishedAt:now,
+      duration:members?0:duration,...(members?{batchDuration:duration}:{})}
+  })
+  data.history.unshift(...records)
   data.history.length = Math.min(3000,data.history.length)
-  if (outcome === 'completed') {
-    if (data.completedCounts) data.completedCounts[job.vacuum] = (data.completedCounts[job.vacuum] ?? 0)+1
-    const activity = data.activity[job.roomId]
-    if (activity) activity.ms = 0
+  for (const record of records) {
+    if (record.outcome === 'completed') {
+      if (data.completedCounts) data.completedCounts[job.vacuum] = (data.completedCounts[job.vacuum] ?? 0)+1
+      const activity = data.activity[record.roomId]
+      if (activity) activity.ms = 0
+    }
+    log(data,record.outcome,record.name + ' · ' + record.reason,record.outcome === 'completed' ? 'info' : 'warn',now)
   }
-  log(data,outcome,job.name + ' · ' + reason,outcome === 'completed' ? 'info' : 'warn',now)
-  return record
+  return records[0]
 }
 
 export function progress(data, state, now) {
@@ -225,8 +249,9 @@ export function progress(data, state, now) {
 export function completion(data, event, now) {
   const job = data.active
   if (!job?.segmentRequested || event.entity_id !== job.vacuum || typeof event.completed !== 'boolean') return
-  if (Array.isArray(event.active_segments) && event.active_segments.length &&
-      (event.active_segments.length !== 1 || Number(event.active_segments[0]) !== job.segment)) {
+  const segments=jobRooms(job).map(room=>room.segment)
+  if (event.completed && Array.isArray(event.active_segments) && event.active_segments.length &&
+      (event.active_segments.length !== segments.length || !segments.every(id=>event.active_segments.some(value=>Number(value)===id)))) {
     finish(data,'unverified','Dreame reported a different selection',now)
     return
   }
@@ -237,9 +262,8 @@ export function completion(data, event, now) {
       job.runningAt = 0
     }
     if (job.stopRequested) finish(data,'partial','Return to dock requested before completion',now)
-    else if (event.skipped_segments?.some(segment => Number(segment) === job.segment)) {
-      finish(data,'partial','Dreame skipped this segment',now)
-    } else finish(data,'completed','Dreame completion event',now)
+    else finish(data,'completed','Dreame completion event',now,
+      Array.isArray(event.skipped_segments) ? event.skipped_segments.map(Number) : [])
   }
 }
 
@@ -308,19 +332,20 @@ export function estimateRoute(data, stats, map, now, zone, connected, robotReady
     const room = data.rooms.find(room => room.id === job.roomId)
     return room?.segment === job.segment && (room.segmentMap ?? '') === (job.segmentMap ?? '') && !segmentProblem(room,map)
   })
-  const included = new Set([active,...allowed].filter(Boolean).map(job=>job.roomId))
+  const included = new Set([...jobRooms(active),...allowed].map(job=>job.roomId))
   const candidates = connected ? data.rooms.filter(room => !included.has(room.id) && !segmentProblem(room,map))
     .map(room=>({room,score:rule(data,room,states,now,zone).score}))
     .filter(row=>row.score!==undefined).sort((a,b)=>b.score-a.score)
     .map(({room})=>({roomId:room.id,name:room.name,mode:room.mode,provisional:true})) : []
-  const jobs = [...(active?[active]:[]),...allowed,...candidates]
-  let finish = connected && (robotReady || active?.runningAt) ? Math.max(now,blockedDock) : null
+  const activeJobs=jobRooms(active)
+  const jobs = [...activeJobs,...allowed,...candidates]
+  let finish = !active?.members && connected && (robotReady || active?.runningAt) ? Math.max(now,blockedDock) : null
   const visits = jobs.map((job,index)=>{
     const estimated = stats.find(row=>row.roomId===job.roomId && row.mode===job.mode)?.average ?? 0
     const elapsed = job===active ? (job.runningMs ?? 0)+(job.runningAt?Math.max(0,now-job.runningAt):0) : 0
     if (!estimated || elapsed>=estimated) finish=null
     if (finish !== null) finish += estimated-elapsed+(index ? data.settings.cooldown*minute : 0)
-    return {roomId:job.roomId,name:job.name,mode:job.mode,active:job===active,provisional:job.provisional,estimated,finish}
+    return {roomId:job.roomId,name:job.name,mode:job.mode,active:activeJobs.includes(job),provisional:job.provisional,estimated,finish}
   })
   return {visits,finish:visits.length ? finish : null}
 }

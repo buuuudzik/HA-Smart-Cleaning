@@ -216,7 +216,7 @@ class SmartCleaningCard extends HTMLElement {
   }
   active(roomId) {
     const job=this.data.active
-    if (!job || (roomId && roomId!==job.roomId)) return ''
+    if (!job || (roomId && roomId!==job.roomId && !job.roomIds?.includes(roomId))) return ''
     return `<div class="group"><div class="row"><strong>${this.tr('Cleaning now')}</strong>
       ${this.button('stop','Return to dock',{id:job.id,disabled:job.stopRequested || !this.data.connected})}</div>
       <p>${decode(job.name)} · ${this.tr(job.mode)}</p></div>`
