@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -520,7 +520,7 @@ function summary(includePlan) {
   const map = currentMap()
   const stats = statistics(data.history)
   const cleaningHistory = roomCleaningHistory(data.history,now,timezone)
-  const average = data.active && !data.active.members && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
+  const average = jobEstimate(data.active,stats)
   return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,scenes:data.scenes,map,segments:map.segments,availableModes:modes.filter(mode=>modeOption(mode)),
     floorPlan:includePlan ? data.floorPlan : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
@@ -531,8 +531,9 @@ function summary(includePlan) {
       progress:roomProgress(room,data.activity[room.id],now),
       segmentProblem:segmentProblem(room,map),rule:roomRule(room,map,now),
       ...cleaningHistory.get(room.id),
+      averages:stats.filter(row => row.roomId === room.id && row.samples > 0),
     })),
-    history:data.history.slice(0,200).map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job)})),logs:data.logs,stats,
+    history:data.history.slice(0,200).map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job),canConfirm:canConfirmCleaning(job)})),logs:data.logs,stats,
     entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select|switch)\./.test(item.entity_id))
       .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
   }
@@ -650,6 +651,9 @@ async function mutate(action,value) {
       if (!scene) throw new Error('Scene not found')
       return mutate('queue',{ids:scene.ids,mode:scene.mode,preserveOrder:true,groupRooms:scene.groupRooms})
     }
+    case 'confirm-cleaning':
+      confirmCleaning(data,value.id,value.mode,Date.now())
+      break
     case 'queue-retry-default': {
       const job=data.history.find(job=>job.id===value.id)
       if (!job || !canRetryWithRobotSuction(job)) throw new Error('This task cannot be retried with robot suction')

@@ -267,6 +267,29 @@ export function completion(data, event, now) {
   }
 }
 
+export function canConfirmCleaning(job) {
+  return job?.outcome === 'unverified' && job.startedAt > 0 &&
+    job.reason === 'Robot stopped without a completion event'
+}
+
+export function confirmCleaning(data, id, mode, now) {
+  const job = data.history.find(entry => entry.id === id)
+  if (!canConfirmCleaning(job) || !['vacuum','mop','both'].includes(mode)) {
+    throw new Error('This cleaning result cannot be confirmed')
+  }
+  Object.assign(job,{requestedMode:job.mode,originalReason:job.reason,confirmedAt:now,
+    mode,outcome:'completed',reason:'Confirmed in history'})
+  data.completedCounts ??= {}
+  data.completedCounts[job.vacuum] = (data.completedCounts[job.vacuum] ?? 0)+1
+  log(data,'Confirmed in history',job.name,'info',now)
+}
+
+export function jobEstimate(job, stats) {
+  const averages = jobRooms(job).map(room =>
+    stats.find(row => row.roomId === room.roomId && row.mode === job.mode)?.average ?? 0)
+  return averages.every(average => average > 0) ? averages.reduce((total, average) => total + average,0) : 0
+}
+
 export function roomCleaningHistory(history, now, zone) {
   const format = new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})
   const today = format.format(now)

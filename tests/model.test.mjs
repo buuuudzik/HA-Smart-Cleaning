@@ -311,3 +311,28 @@ test('grouped adjacent rooms share one command only when settings match and keep
   assert.deepEqual(data.history.map(record=>[record.roomId,record.outcome,record.duration,record.batchDuration]),
     [['one','completed',0,12*minute],['two','partial',0,12*minute]])
 })
+
+test('manual confirmation records the observed mode and original completion time once', async () => {
+  const {canConfirmCleaning,confirmCleaning,finish,roomCleaningHistory,jobEstimate} = await import('../smart_cleaning/model.mjs')
+  const data = blank()
+  const vacuum = 'vacuum.dreame'
+  const start = Date.parse('2026-12-05T16:00:00Z')
+  const end = start+8*minute
+  data.active = {...makeJob({id:'kitchen',name:'Kitchen',segment:2},'both','manual',vacuum,start),
+    startedAt:start,runningMs:7.5*minute}
+  const job = finish(data,'unverified','Robot stopped without a completion event',end)
+  assert.equal(roomCleaningHistory(data.history,end,'Europe/Warsaw').has('kitchen'),false)
+  assert.equal(canConfirmCleaning(job),true)
+  confirmCleaning(data,job.id,'vacuum',end+minute)
+  const room = roomCleaningHistory(data.history,end+minute,'Europe/Warsaw').get('kitchen')
+  assert.equal(room.lastVacuum,end)
+  assert.equal(room.lastMop,0)
+  assert.equal(room.cleanedToday,1)
+  assert.equal(job.requestedMode,'both')
+  assert.equal(data.completedCounts[vacuum],1)
+  assert.throws(()=>confirmCleaning(data,job.id,'both',end+minute))
+  const stats = statistics(data.history)
+  assert.equal(jobEstimate({...job,mode:'vacuum'},stats),7.5*minute)
+  assert.equal(jobEstimate({...job,mode:'both'},stats),0)
+  assert.equal(jobEstimate({...job,members:[job,{roomId:'hall'}]},stats),0)
+})

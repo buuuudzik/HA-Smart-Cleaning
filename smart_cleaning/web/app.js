@@ -94,11 +94,18 @@ function meter(label,elapsed,target,remaining,roomMeter) {
     <progress aria-label="${t(label)}" max="${target || 1}" value="${target ? elapsed : 1}"></progress>
     <small${roomMeter ? ` id="progress-${escape(roomMeter)}"` : ''}${details?'':' hidden'}>${minutes(elapsed)} / ${minutes(target)}</small></div>`
 }
+function confirmCleaningActions(item) {
+  if (!item.canConfirm) return ''
+  return `<small>${t('Confirm what the robot completed')}</small><div class="actions">${['vacuum','mop','both'].map(mode =>
+    action(mode,'data-confirm-cleaning="'+escape(item.id)+'" data-confirm-mode="'+mode+'"')).join('')}</div>`
+}
 function jobProgress(job) {
   if (!job?.startedAt) return ''
   const elapsed = (job.runningMs || 0)+(job.runningAt?Math.max(0,Date.now()-job.runningAt):0)
-  if (job.average && elapsed < job.average) return meter('Estimated time remaining',elapsed,job.average,true)
-  return `<p>${t('Duration')} · ${duration(elapsed)}</p>`
+  const timing = `<p>${t('Duration')} · ${duration(elapsed)}${job.average ? ` · ${t(job.members?'Estimated group duration':'Average duration')} ${duration(job.average)}` : ''}</p>`
+  if (!job.average) return timing+`<small>${t('No measured runs for this estimate yet')}</small>`
+  if (elapsed >= job.average) return timing+`<small>${t('Taking longer than estimated')}</small>`
+  return timing+meter('Estimated time remaining',elapsed,job.average,true)
 }
 function setup() {
   const missing = model.rooms.some(room => room.segmentProblem)
@@ -227,6 +234,14 @@ function roomCleaningStatus(room, active) {
     </div>`).join('')}
   </div>`
 }
+const openRoomAverages = new Set()
+document.addEventListener('toggle',event=>{
+  const id=event.target.dataset?.roomAverages
+  if (id && event.target.isConnected) {
+    if (event.target.open) openRoomAverages.add(id)
+    else openRoomAverages.delete(id)
+  }
+},true)
 function roomCard(room,pick) {
   const active=(model.active?.roomId===room.id || model.active?.members?.some(member=>member.roomId===room.id)) ? model.active : null
   const segmentLabel = !pick || room.segmentProblem
@@ -247,6 +262,8 @@ function roomCard(room,pick) {
     <div><dt>${t('Since last cleaning')}</dt><dd data-last-cleaning="${room.lastCleaning ?? 0}" title="${date(room.lastCleaning)}">${escape(timeSince(room.lastCleaning))}</dd></div>
     <div><dt>${t('Last vacuumed')}</dt><dd>${date(room.lastVacuum)}</dd></div>
     <div><dt>${t('Last mopped')}</dt><dd>${date(room.lastMop)}</dd></div></dl>
+    ${room.averages?.length ? `<details data-room-averages="${escape(room.id)}"${openRoomAverages.has(room.id)?' open':''}><summary>${t('Average cleaning times')}</summary>
+      <dl class="room-cleaning-summary">${room.averages.map(row=>`<div><dt>${t(row.mode)}</dt><dd>${duration(row.average)} <small title="${t('Measured runs')}">(${row.samples})</small></dd></div>`).join('')}</dl></details>` : ''}
     ${pick?quickRoomActions(room):''}
     ${roomPauseControls(room)}
     ${pick?'':`<div class="actions">${action('Edit','data-edit="'+room.id+'"','settings')}${action('Remove','data-remove="'+room.id+'"')}</div>`}</article>`
@@ -546,12 +563,12 @@ function history() {
       table(['Time','Result','Reason'],model.logs.filter(item => !logFilter || item.level===logFilter)
         .map(item => [date(item.at),`<span class="${item.level==='warn'?'warn':''}">${t(item.message)}</span>`,escape(item.detail)]))
   } else if (sub==='Statistics') {
-    content = filter + table(['Room','Cleaning mode',...results,'Average'],model.stats.filter(item => !roomFilter || item.roomId===roomFilter)
-      .map(item => [escape(item.name),t(item.mode),...results.map(result => item[result]),duration(item.average)]))
+    content = filter + table(['Room','Cleaning mode',...results,'Average','Measured runs'],model.stats.filter(item => !roomFilter || item.roomId===roomFilter)
+      .map(item => [escape(item.name),t(item.mode),...results.map(result => item[result]),duration(item.average),item.samples]))
   } else {
     content = filter + table(['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
       .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter))
-      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
+      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+confirmCleaningActions(item)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
   }
   return tabs+`<section class="panel">${content}</section>`
 }
@@ -758,6 +775,12 @@ document.addEventListener('click',event => {
   }
   else if (button.dataset.cleanRoom) {
     void send('queue',{ids:[button.dataset.cleanRoom],mode:button.dataset.cleanMode})
+  }
+  else if (button.dataset.confirmCleaning) {
+    const mode=button.dataset.confirmMode
+    if (confirm(translate('Confirm this cleaning result?',language)+' '+translate(mode,language))) {
+      void send('confirm-cleaning',{id:button.dataset.confirmCleaning,mode})
+    }
   }
   else if (button.dataset.retrySuction && confirm(translate('Retry using the level set on the robot? The robot may be louder.',language))) {
     void send('queue-retry-default',{id:button.dataset.retrySuction})

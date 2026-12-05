@@ -75,8 +75,10 @@ For example, set the kitchen to priority 90, 15 minutes of use, 10 minutes vacan
 | --- | --- |
 | Completed | The Dreame task event reported completion and the room was not reported skipped. |
 | Partial | The assigned room was skipped, a return was requested before completion, or the task started and then failed or timed out. |
-| Unverified | There was insufficient robot feedback to confirm the assigned task. |
+| Unverified | The robot provided insufficient feedback. If it started and stopped without a completion event, use the actions in History to confirm what you observed for each room. |
 | Failed | Preparation failed, or the robot reported an error before cleaning started. |
+
+The room card shows average duration and sample count per cleaning mode. Active jobs show elapsed time and estimated remaining time as soon as matching measurements are available. Estimates for grouped jobs sum the room averages. Grouped runs are excluded from room averages because the robot does not report individual room durations.
 
 The app uses [Dreame task events](https://github.com/Tasshack/dreame-vacuum/blob/master/docs/events.md). A return to the dock alone is insufficient to confirm cleaning. Timing uses the robot-reported cleaning time when available, otherwise observed time in the cleaning state. Averages use completed runs with duration data, separately for vacuuming, mopping, and combined cleaning. The UI lists the latest 200 jobs and calculates statistics from up to 3,000 saved jobs. The diagnostic log retains up to 400 entries. Configuration and history live in the app's persistent data directory.
 
