@@ -205,3 +205,29 @@ test('room cleaning overrides follow the queued mode and quiet hours cap suction
   assert.deepEqual(segmentServiceData(job,{quietEnabled:true,quietStart:'00:00',quietEnd:'00:00',quietSuction:0},minute,'UTC'),
     {...base,suction_level:0,water_volume:1})
 })
+
+test('resuming a room preserves verified vacancy, rebases on a later off transition and resets on missing data', async () => {
+  const {resumeObservation} = await import('../smart_cleaning/model.mjs')
+  const data = blank()
+  const room = {...roomDefaults,id:'hall',sensors:'binary_sensor.motion,binary_sensor.presence',vacant:10}
+  data.rooms=[room]
+  const motion={state:'off',last_changed:new Date(minute).toISOString()}
+  const presence={state:'off',last_changed:new Date(2*minute).toISOString()}
+  const states=new Map([['binary_sensor.motion',motion],['binary_sensor.presence',presence]])
+  data.activity.hall={vacantAt:2*minute,since:5*minute,occupancy:'vacant',ms:3*minute,lastAttempt:minute}
+  resumeObservation(data,states,8*minute)
+  assert.equal(data.activity.hall.vacantAt,2*minute)
+  assert.equal(data.activity.hall.ms,3*minute)
+  motion.last_changed=new Date(9*minute).toISOString()
+  resumeObservation(data,states,12*minute)
+  assert.equal(data.activity.hall.vacantAt,9*minute)
+  motion.state='on'
+  resumeObservation(data,states,13*minute)
+  assert.equal(data.activity.hall.vacantAt,0)
+  assert.equal(data.activity.hall.occupiedAt,0)
+  assert.equal(data.activity.hall.lastAttempt,minute)
+  motion.state='off'
+  delete motion.last_changed
+  resumeObservation(data,states,14*minute)
+  assert.equal(data.activity.hall.vacantAt,14*minute)
+})

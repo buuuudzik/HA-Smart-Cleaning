@@ -89,6 +89,30 @@ export function rule(data, room, states, now, zone) {
   return {reason:'Ready', score:room.priority*1000 + Math.min(999,Math.floor(observed.ms/minute))}
 }
 
+export function resumeObservation(data,states,now) {
+  for (const room of data.rooms) {
+    const occupancy = presence(room,states)
+    const stats = data.activity[room.id] ??= {ms:0,lastAttempt:0}
+    let vacantAt = 0
+    if (occupancy === 'vacant') {
+      vacantAt = now
+      if (stats.since > 0) {
+        const changes = entitiesFor(room).map(id => Date.parse(states.get(id)?.last_changed))
+        if (changes.every(time=>Number.isFinite(time) && time<=now)) {
+          const lastChange = Math.max(...changes)
+          if (stats.occupancy === 'vacant' && stats.vacantAt && lastChange <= stats.since) {
+            vacantAt = stats.vacantAt
+          } else if (lastChange > stats.since) {
+            vacantAt = lastChange
+          }
+        }
+      }
+    }
+    // A snapshot proves vacancy since the last off transition, but not how long someone was present offline.
+    Object.assign(stats,{occupancy,vacantAt,since:now,occupiedAt:0})
+  }
+}
+
 export function observe(data, states, now) {
   for (const room of data.rooms) {
     const occupancy = presence(room,states)

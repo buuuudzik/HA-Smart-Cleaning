@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, rule, roomProgress, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, rule, roomProgress, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -52,20 +52,14 @@ function save() {
   persistedAt = Date.now()
 }
 
-function suspendObservation(now) {
-  for (const activity of Object.values(data.activity)) {
-    activity.since = 0
-    activity.occupiedAt = 0
-    activity.vacantAt = 0
-    activity.occupancy = 'unknown'
-  }
+function suspendJobTiming(now) {
   if (data.active?.runningAt) {
     data.active.runningMs = (data.active.runningMs || 0) + Math.max(0,now-data.active.runningAt)
     data.active.runningAt = 0
   }
   if (data.active) data.active.stoppedAt = 0
 }
-suspendObservation(Math.min(Date.now(),data.active?.observedAt || 0))
+suspendJobTiming(Math.min(Date.now(),data.active?.observedAt || 0))
 ha.connect({
   snapshot(values,zone,lang) {
     states.clear()
@@ -77,7 +71,7 @@ ha.connect({
     void refreshCatalog()
     connectionMessage = ''
     const now = Date.now()
-    observe(data,states,now)
+    resumeObservation(data,states,now)
     if (data.active) {
       progress(data,states.get(data.active.vacuum)?.state,now)
       if (data.active) data.active.observedAt = now
@@ -88,7 +82,7 @@ ha.connect({
   connection(ok,reason) {
     if (connected || connectionMessage !== reason) {
       log(data,'Home Assistant offline',reason,'warn')
-      suspendObservation(Date.now())
+      suspendJobTiming(Date.now())
       save()
     }
     connected = ok
@@ -112,7 +106,11 @@ ha.connect({
       if (id === data.settings.vacuum && recordFault(data,event.data,now)) save()
       return
     }
-    const previous = states.get(id)?.state
+    const current = states.get(id)
+    const nextAt = Date.parse(next?.last_updated ?? event.time_fired)
+    const currentAt = Date.parse(current?.last_updated)
+    if (nextAt < currentAt) return
+    const previous = current?.state
     if (next) states.set(id,next)
     else states.delete(id)
     if (previous === next?.state) return
@@ -124,7 +122,7 @@ ha.connect({
       if (!wasStarted && data.active?.startedAt) log(data,'Cleaning started',data.active.name)
       if (data.active) data.active.observedAt = now
     }
-    if (id === data.settings.vacuum) save()
+    if (id === data.settings.vacuum || trackedSensors.has(id)) save()
   },
 },'dreame_vacuum_task_status','dreame_vacuum_error','dreame_vacuum_warning','dreame_vacuum_low_water')
 
