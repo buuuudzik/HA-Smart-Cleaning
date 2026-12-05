@@ -1,0 +1,357 @@
+import http from 'node:http'
+import {setTimeout as wait} from 'node:timers/promises'
+import {randomUUID} from 'node:crypto'
+import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
+import {readFile} from 'node:fs/promises'
+import {join} from 'node:path'
+import {createHomeAssistant} from './ha.mjs'
+import {blank, roomDefaults, modes, minute, ready, inWindow, entitiesFor, presence, observe, rule, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+
+const dir = process.env.SMART_CLEANING_DATA || '/data'
+const file = join(dir,'smart-cleaning.json')
+const version = readFileSync(new URL('config.yaml',import.meta.url),'utf8').match(/^version: "(.*?)"/m)[1]
+mkdirSync(dir,{recursive:true})
+let data
+try {data = JSON.parse(readFileSync(file,'utf8'))}
+catch (error) {if (error.code !== 'ENOENT') throw error; data = blank()}
+const states = new Map()
+const trackedSensors = new Set()
+function updateTrackedSensors() {
+  trackedSensors.clear()
+  for (const room of data.rooms) for (const id of entitiesFor(room)) trackedSensors.add(id)
+}
+updateTrackedSensors()
+const ha = createHomeAssistant({token:process.env.SUPERVISOR_TOKEN,core:process.env.SMART_CLEANING_CORE})
+let timezone, language, connected = false, connectionMessage = ''
+let dispatching = false
+let persistedAt = 0
+
+function save() {
+  writeFileSync(file+'.tmp',JSON.stringify(data),{mode:0o600})
+  renameSync(file+'.tmp',file)
+  persistedAt = Date.now()
+}
+
+function suspendObservation(now) {
+  for (const activity of Object.values(data.activity)) {
+    activity.since = 0
+    activity.vacantAt = 0
+    activity.occupancy = 'unknown'
+  }
+  if (data.active?.runningAt) {
+    data.active.runningMs = (data.active.runningMs || 0) + Math.max(0,now-data.active.runningAt)
+    data.active.runningAt = 0
+  }
+  if (data.active) data.active.stoppedAt = 0
+}
+suspendObservation(Math.min(Date.now(),data.active?.observedAt || 0))
+ha.connect({
+  snapshot(values,zone,lang) {
+    states.clear()
+    for (const value of values) states.set(value.entity_id,value)
+    timezone = zone
+    language = lang
+    connected = true
+    connectionMessage = ''
+    const now = Date.now()
+    observe(data,states,now)
+    if (data.active) {
+      progress(data,states.get(data.active.vacuum)?.state,now)
+      if (data.active) data.active.observedAt = now
+    }
+    log(data,'Home Assistant connected')
+    save()
+  },
+  connection(ok,reason) {
+    if (connected || connectionMessage !== reason) {
+      log(data,'Home Assistant offline',reason,'warn')
+      suspendObservation(Date.now())
+      save()
+    }
+    connected = ok
+    connectionMessage = reason
+  },
+  event(event) {
+    const {entity_id:id,new_state:next} = event.data
+    const now = Date.now()
+    if (event.event_type === 'dreame_vacuum_task_status') {
+      const firedAt = Date.parse(event.time_fired)
+      if (data.active?.vacuum === id && (!Number.isFinite(firedAt) || firedAt >= data.active.sentAt)) {
+        completion(data,event.data,now)
+        if (data.active === null) {
+          data.dockedAt = now
+          save()
+        }
+      }
+      return
+    }
+    const previous = states.get(id)?.state
+    if (next) states.set(id,next)
+    else states.delete(id)
+    if (previous === next?.state) return
+    if (trackedSensors.has(id)) observe(data,states,now)
+    if (id === data.settings.vacuum && ready.has(next?.state) && !ready.has(previous)) data.dockedAt = now
+    if (data.active?.vacuum === id) {
+      const wasStarted = data.active.startedAt
+      progress(data,next?.state,now)
+      if (!wasStarted && data.active?.startedAt) log(data,'Cleaning started',data.active.name)
+      if (data.active) data.active.observedAt = now
+    }
+    if (id === data.settings.vacuum) save()
+  },
+},'dreame_vacuum_task_status')
+
+function call(domain,service,service_data) {
+  return ha.call('call_service',{domain,service,service_data})
+}
+
+function modeOption(mode) {
+  return data.settings[mode+'Option']
+}
+
+async function dispatch(job, now) {
+  data.active = {...job,sentAt:now,observedAt:now}
+  const active = data.active
+  const activity = data.activity[job.roomId] ??= {ms:0,vacantAt:0,lastAttempt:0}
+  activity.lastAttempt = now
+  log(data,'Dispatching',job.name+' · '+job.mode)
+  save()
+  dispatching = true
+  let segmentCommand = false
+  try {
+    const {settings} = data
+    const option = modeOption(job.mode)
+    if (settings.modeEntity) {
+      const modeState = states.get(settings.modeEntity)
+      if (!option || !Array.isArray(modeState?.attributes.options) || !modeState.attributes.options.includes(option)) {
+        throw new Error('Configured cleaning mode is unavailable')
+      }
+      if (modeState.state !== option) await call('select','select_option',{entity_id:settings.modeEntity,option})
+    } else {
+      throw new Error('Configure a cleaning mode select in Settings')
+    }
+    let current
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt) await wait(600)
+      const live = await ha.call('get_states')
+      current = new Map(live.map(entity => [entity.entity_id,entity]))
+      if (current.get(settings.modeEntity)?.state === option) break
+    }
+    if (current.get(settings.modeEntity)?.state !== option) throw new Error('Dreame did not confirm the requested mode')
+    if (!ready.has(current.get(job.vacuum)?.state)) throw new Error('Robot is no longer ready')
+    const room = data.rooms.find(room => room.id === job.roomId)
+    if (job.source === 'auto' && (!room || presence(room,current) !== 'vacant')) {
+      throw new Error('The room is no longer vacant')
+    }
+    if (!connected || data.active !== active) return
+    if (job.source === 'auto' && !inWindow(Date.now(),timezone,settings.start,settings.end)) throw new Error('Outside cleaning hours')
+    active.segmentRequested = true
+    save()
+    segmentCommand = true
+    await call('dreame_vacuum','vacuum_clean_segment',{entity_id:job.vacuum,segments:[job.segment]})
+    if (data.active === active) active.accepted = true
+    save()
+  } catch (error) {
+    if (data.active === active) {
+      if (segmentCommand) {
+        log(data,'Dispatch response failed',error.message,'warn')
+        save()
+      } else {
+        finish(data,'failed',error.message,Date.now())
+        save()
+      }
+    }
+  } finally {dispatching = false}
+}
+
+function evaluate() {
+  const now = Date.now()
+  if (!connected || dispatching) return
+  observe(data,states,now)
+  const {settings,active} = data
+  if (active) {
+    active.observedAt = now
+    if (!active.startedAt && now-active.sentAt >= 3*minute) {
+      finish(data,active.segmentRequested ? 'unverified' : 'failed','No confirmed cleaning start',now)
+      save()
+    } else if (active.stoppedAt && now-active.stoppedAt >= minute) {
+      finish(data,active.stopRequested ? 'partial' : 'unverified','Robot stopped without a completion event',now)
+      save()
+    } else if (now-active.sentAt >= settings.timeout*minute) {
+      finish(data,active.startedAt ? 'partial' : 'unverified','Monitoring timeout',now)
+      save()
+    }
+    if (now-persistedAt >= minute) save()
+    return
+  }
+  if (now-persistedAt >= minute) save()
+  if (!ready.has(states.get(settings.vacuum)?.state) || now-data.dockedAt < settings.cooldown*minute) return
+  const manual = data.queue.shift()
+  if (manual) {
+    void dispatch(manual,now)
+    return
+  }
+  const candidates = data.rooms.map(room => ({room,...rule(data,room,states,now,timezone)}))
+    .filter(candidate => candidate.score !== undefined)
+    .sort((a,b) => b.score-a.score)
+  if (candidates.length) {
+    const {room,score} = candidates[0]
+    log(data,'Automatic rule matched',room.name+' · '+score)
+    void dispatch(makeJob(room,room.mode,'auto',settings.vacuum,now),now)
+  }
+}
+setInterval(evaluate,5000)
+
+const entityPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/
+function entity(value,prefix) {
+  if (typeof value !== 'string' || (value && (!entityPattern.test(value) || !value.startsWith(prefix+'.')))) {
+    throw new Error('Invalid '+prefix+' entity')
+  }
+  return value
+}
+function bounded(value,min,max) {
+  if (value === '' || !Number.isInteger(Number(value)) || Number(value) < min || Number(value) > max) throw new Error('Number outside allowed range')
+  return Number(value)
+}
+function text(value,limit=120) {
+  if (typeof value !== 'string' || value.length > limit) throw new Error('Invalid text')
+  return value.trim()
+}
+function clock(value) {
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error('Invalid time')
+  return value
+}
+async function body(req) {
+  let raw = ''
+  for await (const chunk of req) {
+    raw += chunk
+    if (raw.length > 32_000) throw new Error('Request too large')
+  }
+  return JSON.parse(raw)
+}
+
+function summary() {
+  const now = Date.now()
+  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,
+    robot:states.get(data.settings.vacuum)?.state,queue:data.queue,active:data.active,
+    rooms:data.rooms.map(room => ({...room,
+      occupancy:presence(room,states),used:Math.floor((data.activity[room.id]?.ms || 0)/minute),
+      rule:connected ? rule(data,room,states,now,timezone) : {reason:'Offline'},
+      lastVacuum:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'mop')?.finishedAt,
+      lastMop:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'vacuum')?.finishedAt,
+    })),
+    history:data.history.slice(0,200),logs:data.logs,stats:statistics(data.history),
+    entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select)\./.test(item.entity_id))
+      .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
+  }
+}
+
+async function mutate(action,value) {
+  switch (action) {
+    case 'settings': {
+      if (data.active || data.queue.length) throw new Error('Wait for the queue before changing robot settings')
+      const next = {
+        vacuum:entity(value.vacuum,'vacuum'),modeEntity:entity(value.modeEntity,'select'),
+        vacuumOption:text(value.vacuumOption),mopOption:text(value.mopOption),bothOption:text(value.bothOption),
+        enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
+        cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
+      }
+      if (next.enabled && (!next.vacuum || !next.modeEntity)) throw new Error('Configure the robot and cleaning mode first')
+      if (next.vacuum !== data.settings.vacuum) data.dockedAt = 0
+      data.settings = next
+      log(data,'Settings saved')
+      break
+    }
+    case 'room': {
+      const existing = data.rooms.find(room => room.id === value.id)
+      const room = {
+        id:existing?.id || randomUUID(), name:text(value.name), segment:bounded(value.segment,1,255),
+        sensors:text(value.sensors,2000).split(/[\s,]+/).filter(Boolean).map(id => entity(id,'binary_sensor')).join(', '),
+        enabled:value.enabled === true, mode:value.mode, priority:bounded(value.priority,0,100),
+        activity:bounded(value.activity,0,1440),vacant:bounded(value.vacant,0,1440),interval:bounded(value.interval,1,720),
+      }
+      if (!room.name || !modes.includes(room.mode) || (room.enabled && !room.sensors)) throw new Error('Enter a room name, mode and presence sensors for automation')
+      if (data.rooms.some(other => other.segment === room.segment && other.id !== room.id)) throw new Error('This segment already belongs to a room')
+      if (existing) {
+        if (existing.sensors !== room.sensors) delete data.activity[room.id]
+        Object.assign(existing,room)
+      } else data.rooms.push(room)
+      updateTrackedSensors()
+      log(data,'Room saved',room.name)
+      break
+    }
+    case 'remove': {
+      if ([...data.queue,data.active].some(job => job?.roomId === value.id)) throw new Error('Room has pending work')
+      data.rooms = data.rooms.filter(room => room.id !== value.id)
+      delete data.activity[value.id]
+      updateTrackedSensors()
+      log(data,'Room removed')
+      break
+    }
+    case 'queue': {
+      if (!data.settings.vacuum || !data.settings.modeEntity || !modes.includes(value.mode) || !modeOption(value.mode) ||
+          !Array.isArray(value.ids) || !value.ids.length) throw new Error('Select rooms and configure the requested cleaning mode')
+      const rooms = [...new Set(value.ids)].map(id => data.rooms.find(room => room.id === id))
+      if (rooms.some(room => !room)) throw new Error('Room not found')
+      rooms.sort((a,b) => b.priority-a.priority)
+      const jobs = rooms.filter(room => ![...data.queue,data.active].some(job => job?.roomId === room.id && job?.mode === value.mode))
+        .map(room => makeJob(room,value.mode,'manual',data.settings.vacuum,Date.now()))
+      data.queue.push(...jobs)
+      if (jobs.length) log(data,'Rooms queued',jobs.map(job => job.name).join(', '))
+      break
+    }
+    case 'cancel': {
+      const queued = data.queue.find(job => job.id === value.id)
+      if (queued) {
+        data.queue = data.queue.filter(job => job !== queued)
+        log(data,'Removed from queue',queued.name)
+      }
+      break
+    }
+    case 'stop': {
+      const active = data.active
+      if (!active || active.id !== value.id || dispatching) throw new Error('Task is no longer stoppable')
+      active.stopRequested = true
+      dispatching = true
+      save()
+      try {await call('vacuum','return_to_base',{entity_id:active.vacuum})}
+      catch (error) {
+        log(data,'Return command response failed',error.message,'warn')
+        save()
+        throw error
+      } finally {dispatching = false}
+      log(data,'Return requested',active.name)
+      break
+    }
+    default: throw new Error('Unknown action')
+  }
+  save()
+}
+
+const assets = new Map([['','index.html'],['index.html','index.html'],['app.js','app.js'],['locale.js','locale.js'],['style.css','style.css']])
+const mime = {'index.html':'text/html','app.js':'text/javascript','locale.js':'text/javascript','style.css':'text/css'}
+function json(res,value,status=200) {
+  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'})
+  res.end(JSON.stringify(value))
+}
+
+http.createServer(async (req,res) => {
+  const path = req.url.split('?')[0].replace(/^\//,'')
+  try {
+    if (req.method === 'GET' && path === 'api/status') return json(res,summary())
+    if (req.method === 'POST' && path === 'api/action' && /^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
+      const {action,value} = await body(req)
+      await mutate(action,value)
+      return json(res,{ok:true})
+    }
+    if (req.method === 'GET' && assets.has(path)) {
+      const file = assets.get(path)
+      const bytes = await readFile(new URL('web/'+file,import.meta.url))
+      res.writeHead(200,{'Content-Type':mime[file]+'; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
+      return res.end(bytes)
+    }
+    json(res,{error:'Not found'},404)
+  } catch (error) {
+    json(res,{error:error.message},400)
+  }
+}).listen(Number(process.env.PORT || 8099),process.env.SMART_CLEANING_BIND || '0.0.0.0')

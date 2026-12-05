@@ -1,0 +1,69 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {blank,roomDefaults,inWindow,minute,observe,rule,makeJob,progress,completion,statistics} from '../smart_cleaning/model.mjs'
+
+test('time windows use Home Assistant time zone and support midnight', () => {
+  const now = Date.parse('2026-01-01T22:30:00Z')
+  assert.equal(inWindow(now,'Europe/Warsaw','22:00','03:00'),true)
+  assert.equal(inWindow(now,'Europe/Warsaw','08:00','22:00'),false)
+  assert.equal(inWindow(now,'Europe/Warsaw','08:00','08:00'),true)
+})
+
+test('presence counts occupied time, requires every sensor to be off, and enforces the attempt interval', () => {
+  const data = blank()
+  Object.assign(data.settings,{enabled:true,start:'00:00',end:'00:00'})
+  const room = {...roomDefaults,id:'kitchen',enabled:true,sensors:'binary_sensor.motion,binary_sensor.presence',activity:5,vacant:2}
+  data.rooms.push(room)
+  const states = new Map([['binary_sensor.motion',{state:'on'}]])
+  observe(data,states,minute)
+  states.get('binary_sensor.motion').state = 'off'
+  observe(data,states,6*minute)
+  assert.equal(rule(data,room,states,7*minute,'UTC').reason,'Presence data unavailable')
+  states.set('binary_sensor.presence',{state:'off'})
+  observe(data,states,7*minute)
+  assert.equal(rule(data,room,states,8*minute,'UTC').reason,'Waiting for the room to stay empty')
+  assert.equal(rule(data,room,states,9*minute,'UTC').score,50005)
+  data.activity.kitchen.lastAttempt = 9*minute
+  assert.equal(rule(data,room,states,10*minute,'UTC').reason,'Minimum interval between attempts')
+})
+
+test('confirmed and skipped tasks are counted independently and only confirmed durations enter averages', () => {
+  const data = blank()
+  const room = {id:'kitchen',name:'Kitchen',segment:3}
+  for (const skipped of [false,true]) {
+    const job = makeJob(room,'both','manual','vacuum.robot',minute)
+    data.active = {...job,segmentRequested:true,accepted:true}
+    progress(data,'cleaning',2*minute)
+    progress(data,'paused',4*minute)
+    progress(data,'cleaning',7*minute)
+    completion(data,{entity_id:'vacuum.other',completed:true},8*minute)
+    assert.ok(data.active)
+    completion(data,{entity_id:'vacuum.robot',active_segments:[3],skipped_segments:skipped?[3]:[],completed:true},8*minute)
+  }
+  const [row] = statistics(data.history)
+  assert.equal(row.completed,1)
+  assert.equal(row.partial,1)
+  assert.equal(row.average,3*minute)
+})
+
+test('manual return and mismatched segments do not count as fully cleaned', () => {
+  const data = blank()
+  const room = {id:'kitchen',name:'Kitchen',segment:3}
+  const job = makeJob(room,'vacuum','manual','vacuum.robot',minute)
+  data.active = {...job,segmentRequested:true,stopRequested:true,accepted:true}
+  completion(data,{entity_id:job.vacuum,completed:true},2*minute)
+  assert.equal(data.history[0].outcome,'partial')
+  data.active = {...job,segmentRequested:true,accepted:true}
+  completion(data,{entity_id:job.vacuum,active_segments:[4],completed:true},2*minute)
+  assert.equal(data.history[0].outcome,'unverified')
+})
+
+test('Home Assistant language matches variants and defaults to English for unsupported keys', async () => {
+  const {supported,translate,frontendLanguage} = await import('../smart_cleaning/web/locale.js')
+  const host = {document:{querySelector:()=>({hass:{language:'pl-PL'}})}}
+  const frame = {document:{querySelector:()=>null},parent:host}
+  assert.equal(supported(frontendLanguage(frame)),'pl')
+  assert.equal(supported('de_DE'),'de')
+  assert.equal(supported('fr'),undefined)
+  assert.equal(translate('Overview','en'),'Overview')
+})

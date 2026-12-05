@@ -1,0 +1,69 @@
+:root {
+  color-scheme: light dark;
+  --bg:#f4f6f2; --paper:#fff; --ink:#192a23; --muted:#4e665a; --line:#d7e2da;
+  --accent:#1c624c; --soft:#e6f3eb; --warn:#8b4a1b;
+  font:15px/1.5 system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark) {
+  :root {--bg:#141c18;--paper:#1e2822;--ink:#eef5ef;--muted:#b0c5b7;--line:#3a4b41;--accent:#94d3b7;--soft:#253c31;--warn:#ffbe8e}
+}
+* {box-sizing:border-box}
+body {margin:0;background:var(--bg);color:var(--ink)}
+button,input,select {font:inherit;color:inherit}
+button,input,select,.button {border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:.5rem .7rem}
+button,.button {cursor:pointer;display:inline-flex;align-items:center;gap:.45rem}
+button:hover,.button:hover {border-color:var(--accent)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+button:disabled {opacity:.5;cursor:default}
+.primary {background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:650}
+a {color:var(--accent)}
+svg {width:1.12em;height:1.12em;flex:none;vertical-align:-.15em}
+.top {background:var(--paper);border-bottom:1px solid var(--line)}
+.top-inner,main {max-width:1120px;margin:auto;padding-inline:clamp(1rem,4vw,2rem)}
+.top-inner {display:grid;grid-template-columns:1fr auto;align-items:center;gap:.65rem;padding-top:1rem}
+.brand {display:inline-flex;align-items:center;gap:.6rem;font-size:1.2rem;font-weight:750;color:var(--ink);text-decoration:none;width:max-content}
+.brand svg {width:2rem;height:2rem;padding:.38rem;background:var(--soft);border-radius:8px;color:var(--accent)}
+.connection,.tag {display:inline-flex;align-items:center;gap:.35rem;border-radius:20px;padding:.2rem .65rem;background:var(--soft);color:var(--accent);font-size:.84rem;font-weight:650}
+.connection[data-online=false],.warn {color:var(--warn)}
+nav {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem;padding-bottom:.4rem}
+nav button,.subnav button {border-color:transparent;background:transparent;color:var(--muted)}
+nav button[aria-current],.subnav button[aria-current] {background:var(--soft);color:var(--accent);font-weight:650}
+.nav-end {display:flex;margin-inline-start:auto;gap:.25rem}
+main {padding-block:1.5rem 3rem}
+h1,h2,h3,p {margin-top:0}
+h1 {letter-spacing:-.04em;font-size:clamp(1.7rem,5vw,2.4rem);line-height:1.15;margin-bottom:1.1rem}
+h2 {font-size:1.15rem;margin-bottom:.75rem}
+h3 {font-size:1rem;margin-bottom:.4rem}
+.panel,.metric,.room {background:var(--paper);border:1px solid var(--line);border-radius:13px;padding:1rem}
+.panel {margin-bottom:1rem}
+.metrics,.rooms,.fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:.75rem;margin-bottom:1rem}
+.metric {display:grid;gap:.3rem}
+.metric strong {font-size:1.2rem}
+.muted,small,label span {color:var(--muted)}
+.actions,.toolbar,.subnav,.room-title {display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.toolbar,.subnav {margin-bottom:1rem}
+.room-title {justify-content:space-between;margin-bottom:.75rem}
+.room-title h3 {margin:0}
+.room label {display:flex;gap:.55rem;align-items:center}
+.room dl {margin:.75rem 0 0;display:grid;gap:.2rem}
+dl div {display:flex;justify-content:space-between;gap:.5rem}
+dd {margin:0;text-align:end}
+input[type=checkbox] {accent-color:var(--accent);width:1rem;height:1rem}
+.fields label {display:grid;gap:.28rem;min-width:0}
+.fields label input,.fields label select {width:100%;min-width:0}
+.fields .check {display:flex;align-items:center}
+.fields .check input {width:1rem}
+.full {grid-column:1/-1}
+.table {overflow:auto}
+table {border-collapse:collapse;width:100%;text-align:start;font-size:.92rem}
+th,td {padding:.6rem .5rem;border-bottom:1px solid var(--line);text-align:start}
+th {color:var(--muted);font-weight:650}
+tr:last-child td {border-bottom:0}
+ol {padding-inline-start:1.4rem}
+li {padding:.3rem}
+#feedback {background:var(--soft);padding:.65rem .8rem;border-radius:8px}
+.coffee {background:#ffe289;color:#3b2b06;border-color:#e4ba51;text-decoration:none}
+@media (max-width:520px) {
+  nav button {padding:.45rem .5rem;font-size:.84rem}
+  .nav-end {margin-inline-start:0}
+}

@@ -1,0 +1,40 @@
+# Smart Cleaning
+
+Smart Cleaning is a Home Assistant app for scheduling Dreame room cleaning directly, without voice commands. It uses motion or presence to decide when cleaning is due, prioritizes rooms, and tracks vacuuming and mopping separately.
+
+[![Add Smart Cleaning to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbuuuudzik%2FHA-Smart-Cleaning) [Buy me a coffee](https://buymeacoffee.com/buuuudzik)
+
+## Install and configure
+
+1. Install the [Dreame Vacuum integration](https://github.com/Tasshack/dreame-vacuum) and check that your robot supports [segment cleaning](https://github.com/Tasshack/dreame-vacuum/blob/master/custom_components/dreame_vacuum/services.yaml) and exposes a cleaning mode entity in Home Assistant.
+2. Use the installation button, install **Smart Cleaning** from the app store, then start it and choose **Open Web UI**.
+3. In **Settings**, choose the robot's `vacuum.*` entity and its cleaning mode `select.*` entity. Map each mode you use to an exact option exposed by the select. Configure the automation time window, dock cooldown and monitoring timeout. Use the matching active map on the robot. Disable any Dreame room-specific or Cleangenius settings that override your selected cleaning mode. Equal start and end times allow automation all day.
+4. In **Rooms**, add each room using its numeric segment ID from the selected Dreame map. Assign its priority, cleaning mode and optional `binary_sensor.*` entities for motion or presence. Turn automation on for the relevant rooms and in global Settings once manual testing succeeds.
+5. In **Overview**, select one or several rooms, choose a cleaning mode, then select **Add to queue**. Manual jobs are ordered by room priority within each submission and go ahead of new automatic jobs. Manual jobs bypass the schedule and occupancy checks.
+6. In **Queue**, follow the current job, remove waiting jobs, or request a return to the dock. **History & logs** contains job history, per-mode statistics and execution logs.
+
+## How automatic cleaning works
+
+While a room is occupied, the app accumulates time with one or more of its sensors on. A room qualifies when all its configured sensors are off, it has stayed vacant long enough, its accumulated use has reached the configured threshold, and the minimum time since its last attempt has elapsed. The app picks the eligible room with the highest priority and uses occupied time as a tie-breaker. It checks the rules again between jobs. Missing or unavailable sensors block automatic dispatch for that room.
+
+For example, set the kitchen to priority 90, 15 minutes of use, 10 minutes vacant and a 12-hour minimum interval. Set the hallway to priority 50 and a longer minimum interval. If both rooms qualify, Smart Cleaning sends the kitchen first.
+
+## How results are recorded
+
+| Result | Evidence |
+| --- | --- |
+| Completed | The Dreame task event reported completion and the room was not reported skipped. |
+| Partial | The assigned room was skipped, a return was requested before completion, or the task started and then failed or timed out. |
+| Unverified | There was insufficient robot feedback to confirm the assigned task. |
+| Failed | Preparation failed, or the robot reported an error before cleaning started. |
+
+The app uses [Dreame task events](https://github.com/Tasshack/dreame-vacuum/blob/master/docs/events.md). A return to the dock alone is insufficient to confirm cleaning. Timing uses the robot-reported cleaning time when available, otherwise observed time in the cleaning state. Averages use completed runs with duration data, separately for vacuuming, mopping, and combined cleaning. The UI lists the latest 200 jobs and calculates statistics from up to 3,000 saved jobs. The diagnostic log retains up to 400 entries. Configuration and history live in the app's persistent data directory.
+
+Smart Cleaning supports English, Polish and German. It follows the Home Assistant language by default when supported, with English as the fallback. The setting can be overridden per browser.
+
+## Local verification
+
+```sh
+node --test tests/*.test.mjs
+docker build smart_cleaning
+```

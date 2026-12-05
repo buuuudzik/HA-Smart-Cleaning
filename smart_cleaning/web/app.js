@@ -1,0 +1,293 @@
+import {frontendLanguage,supported,translate} from './locale.js'
+
+const icons = {
+  robot:'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm2 9h8m-7 3h6m-5-8h4',
+  rooms:'M3 3h18v18H3zM3 12h9m0-9v5m0 8v5',
+  list:'M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1',
+  clock:'M12 8v5l3 2m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  settings:'M3 6h18M3 12h18M3 18h18M8 3v6m8 0v6m-6 0v6',
+  help:'M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2.2m0 3h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
+  check:'m4 12 5 5L20 6',
+  plus:'M12 5v14M5 12h14',
+  coffee:'M3 5h14v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6Zm14 1h2a2 2 0 0 1 0 4h-2M3 21h18',
+}
+const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`
+const escape = value => String(value ?? '').replace(/[&<>"']/g,char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char])
+const node = id => document.getElementById(id)
+const tabs = [
+  ['overview','Overview','robot'],['rooms','Rooms','rooms'],['queue','Queue','list'],
+  ['history','History & logs','clock'],['settings','Settings','settings'],['guide','Guide','help'],
+]
+const modes = ['vacuum','mop','both']
+const results = ['completed','partial','unverified','failed']
+const chosen = new Set()
+let current = 'overview', sub = 'History', mode = 'vacuum', roomFilter = '', resultFilter = '', logFilter = ''
+let model, edit, online = false, language = 'en', refreshRunning = false, sending = false
+let preference = localStorage.getItem('smart-cleaning-language') || 'auto'
+let messageTimer
+const t = key => escape(translate(key,language))
+const date = value => value ? escape(new Intl.DateTimeFormat(language,{dateStyle:'short',timeStyle:'short',timeZone:model?.timezone}).format(value)) : '—'
+const duration = value => value > 0 ? new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(value/60000)+' min' : '—'
+
+function notify(message) {
+  const box = node('feedback')
+  box.textContent = translate(message,language)
+  box.hidden = false
+  clearTimeout(messageTimer)
+  messageTimer = setTimeout(() => {box.hidden = true},7000)
+}
+
+function languageFor() {
+  const detected = frontendLanguage(window) || model?.language
+  return supported(preference === 'auto' ? detected : preference) || 'en'
+}
+function header() {
+  document.documentElement.lang = language
+  node('brand').innerHTML = icon('robot')+' Smart Cleaning'
+  node('connection').dataset.online = online
+  node('connection').innerHTML = (online ? icon('check') : icon('robot'))+t(online ? 'Connected' : 'Offline')
+  const button = ([key,label,glyph]) => `<button data-tab="${key}" ${current===key?'aria-current="page"':''} title="${t(label)}" aria-label="${t(label)}">${icon(glyph)}${key==='guide'?'':t(label)}</button>`
+  node('nav').innerHTML = tabs.slice(0,4).map(button).join('')+'<div class="nav-end">'+tabs.slice(4).map(button).join('')+'</div>'
+}
+
+function option(value,label,selected) {
+  return `<option value="${escape(value)}"${value===selected?' selected':''}>${label}</option>`
+}
+function options(values,selected) {
+  return values.map(value => option(value,t(value),selected)).join('')
+}
+function select(name,values,selected) {
+  return `<select name="${name}">${options(values,selected)}</select>`
+}
+function input(name,value,type='text',extra='') {
+  return `<input name="${name}" type="${type}" value="${escape(value)}" ${extra}>`
+}
+function field(name,control,full=false) {
+  return `<label class="${full?'full':''}"><span>${t(name)}</span>${control}</label>`
+}
+function checkbox(name,value,label) {
+  return `<label class="check"><input name="${name}" type="checkbox" ${value?'checked':''}>${t(label)}</label>`
+}
+function entityOptions(domain) {
+  return model.entities.filter(entity => entity.id.startsWith(domain+'.')).map(entity =>
+    option(entity.id,escape([entity.name,entity.state].filter(Boolean).join(' · ')))).join('')
+}
+function action(label,attrs='',glyph='') {
+  return `<button type="button" ${attrs}>${glyph?icon(glyph):''}${t(label)}</button>`
+}
+
+function roomCard(room,pick) {
+  return `<article class="room"><div class="room-title">
+    ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
+    <span class="tag">${t(room.occupancy)}</span></div>
+    <p class="muted">${t(room.rule.reason)}</p>
+    <dl><div><dt>${t('Occupied time')}</dt><dd>${room.used} min</dd></div>
+    <div><dt>${t('Last vacuumed')}</dt><dd>${date(room.lastVacuum)}</dd></div>
+    <div><dt>${t('Last mopped')}</dt><dd>${date(room.lastMop)}</dd></div></dl>
+    ${pick?'':`<div class="actions">${action('Edit','data-edit="'+room.id+'"','settings')}${action('Remove','data-remove="'+room.id+'"')}</div>`}</article>`
+}
+function overview() {
+  const metric = (label,value) => `<div class="metric"><span class="muted">${t(label)}</span><strong>${value}</strong></div>`
+  return `<div class="metrics">${metric('Robot',model.robot ? t(model.robot) : '—')}${metric('Automation',t(model.settings.enabled?'On':'Off'))}${metric('Pending',model.queue.length)}</div>
+  ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
+  <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
+  <div class="actions">${field('Cleaning mode',select('mode',modes,mode))}${action('Add to queue','id="enqueue" class="primary"'+(chosen.size?'':' disabled'),'plus')}</div></section>` :
+  `<p>${t('Add a room to get started.')}</p>${action('Add room','data-tab="rooms"','plus')}`}`
+}
+
+function roomEditor() {
+  const room = edit
+  const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
+  return `<form class="panel" id="room-form"><div class="fields">
+    ${field('Room name',input('name',room.name,'text','required maxlength="120"'))}
+    ${field('Map segment ID',number('segment',1,255))}
+    ${field('Motion or presence sensors',input('sensors',room.sensors,'text','maxlength="2000"'),true)}
+    ${field('Add sensor',`<input id="sensor-pick" list="presence-options" autocomplete="off"><datalist id="presence-options">${entityOptions('binary_sensor')}</datalist>`,true)}
+    ${field('Cleaning mode',select('mode',modes,room.mode))}
+    ${field('Priority',number('priority',0,100))}
+    ${field('Occupied time before cleaning (min)',number('activity',0,1440))}
+    ${field('Vacancy before cleaning (min)',number('vacant',0,1440))}
+    ${field('Minimum interval (h)',number('interval',1,720))}
+    ${checkbox('enabled',room.enabled,'Automatic cleaning')}
+    </div><div class="actions"><button class="primary">${icon('check')}${t('Save')}</button>${action('Cancel','id="close-edit"')}</div></form>`
+}
+function rooms() {
+  return `${edit ? roomEditor() : `<div class="toolbar">${action('Add room','id="add-room" class="primary"','plus')}</div>`}
+    <div class="rooms">${model.rooms.map(room => roomCard(room,false)).join('')}</div>`
+}
+
+function queue() {
+  const job = model.active
+  const candidates = model.rooms.filter(room => room.rule.score !== undefined && job?.roomId !== room.id)
+    .sort((a,b) => b.rule.score-a.rule.score)
+  return `<section class="panel"><h2>${t('Cleaning now')}</h2>
+    ${job ? `<h3>${escape(job.name)} · ${t(job.mode)}</h3>
+    <p>${job.startedAt?duration((job.runningMs || 0)+(job.runningAt?Math.max(0,Date.now()-job.runningAt):0)):t('Waiting for robot confirmation')}</p>
+    ${action('Return to dock','data-stop="'+job.id+'"'+(job.stopRequested?' disabled':''),'robot')}` : t('No active task')}</section>
+    <section class="panel"><h2>${t('Pending')}</h2>
+    ${model.queue.length ? `<ol>${model.queue.map(job => `<li><strong>${escape(job.name)}</strong> · ${t(job.mode)} ${action('Remove','data-cancel="'+job.id+'"')}</li>`).join('')}</ol>` : t('No queued rooms')}</section>
+    ${candidates.length ? `<section class="panel"><h2>${t('Eligible for automatic cleaning')}</h2>
+      <ol>${candidates.map(room => `<li>${escape(room.name)} · ${t(room.mode)} · ${t('Priority')} ${room.priority}</li>`).join('')}</ol></section>` : ''}`
+}
+function table(headers,rows) {
+  if (!rows.length) return `<p class="muted">${t('No records yet')}</p>`
+  return `<div class="table"><table><thead><tr>${headers.map(label => '<th scope="col">'+t(label)+'</th>').join('')}</tr></thead>
+  <tbody>${rows.map(row => '<tr>'+row.map(value => '<td>'+value+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`
+}
+function history() {
+  const tabs = `<div class="subnav">${['History','Statistics','Logs'].map(view => action(view,`data-sub="${view}"${sub===view?' aria-current="page"':''}`)).join('')}</div>`
+  const rooms = [...new Map([...model.rooms.map(room => [room.id,room.name]),...model.stats.map(item => [item.roomId,item.name])])]
+  const filter = `<div class="toolbar"><select id="room-filter" aria-label="${t('Room')}">${option('',t('All rooms'),roomFilter)}${rooms.map(([id,name]) => option(id,escape(name),roomFilter)).join('')}</select>
+  ${sub==='History'?`<select id="result-filter" aria-label="${t('Result')}">${option('',t('All results'),resultFilter)}${options(results,resultFilter)}</select>`:''}</div>`
+  let content
+  if (sub==='Logs') {
+    content = `<div class="toolbar"><select id="log-filter" aria-label="${t('Logs')}">${option('',t('All levels'),logFilter)}${option('warn',t('Warnings'),logFilter)}</select></div>`+
+      table(['Time','Result','Reason'],model.logs.filter(item => !logFilter || item.level===logFilter)
+        .map(item => [date(item.at),`<span class="${item.level==='warn'?'warn':''}">${t(item.message)}</span>`,escape(item.detail)]))
+  } else if (sub==='Statistics') {
+    content = filter + table(['Room','Cleaning mode',...results,'Average'],model.stats.filter(item => !roomFilter || item.roomId===roomFilter)
+      .map(item => [escape(item.name),t(item.mode),...results.map(result => item[result]),duration(item.average)]))
+  } else {
+    content = filter + table(['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
+      .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter))
+      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)]))
+  }
+  return tabs+`<section class="panel">${content}</section>`
+}
+
+function settings() {
+  const s = model.settings
+  const modeOptions = model.entities.find(item => item.id === s.modeEntity)?.options || []
+  return `<form class="panel" id="settings-form"><div class="fields">
+    ${field('Vacuum entity',input('vacuum',s.vacuum,'text','list="vacuum-entities"'))}
+    ${field('Cleaning mode entity',input('modeEntity',s.modeEntity,'text','list="select-entities"'))}
+    <datalist id="vacuum-entities">${entityOptions('vacuum')}</datalist>
+    <datalist id="select-entities">${entityOptions('select')}</datalist>
+    <datalist id="mode-options">${modeOptions.map(item => option(item,escape(item))).join('')}</datalist>
+    ${field('Vacuum option',input('vacuumOption',s.vacuumOption,'text','list="mode-options"'))}
+    ${field('Mop option',input('mopOption',s.mopOption,'text','list="mode-options"'))}
+    ${field('Combined option',input('bothOption',s.bothOption,'text','list="mode-options"'))}
+    ${field('Start time',input('start',s.start,'time','required'))}
+    ${field('End time',input('end',s.end,'time','required'))}
+    ${field('Dock cooldown (min)',input('cooldown',s.cooldown,'number','required min="0" max="60"'))}
+    ${field('Monitoring timeout (min)',input('timeout',s.timeout,'number','required min="5" max="240"'))}
+    ${checkbox('enabled',s.enabled,'Automatic cleaning')}
+    </div><button class="primary">${icon('check')}${t('Save')}</button></form>
+    <section class="panel"><div class="fields">${field('Language',`<select id="language">${option('auto',t('Match Home Assistant'),preference)}${option('en','English',preference)}${option('pl','Polski',preference)}${option('de','Deutsch',preference)}</select>`)}</div></section>
+    <section class="panel"><h2>${t('About Smart Cleaning')} <span class="tag">v${escape(model.version)}</span></h2>
+    <p>${t('Schedules Dreame room cleaning from presence and tracks the results.')}</p>
+    <a class="button coffee" href="https://buymeacoffee.com/buuuudzik" target="_blank" rel="noopener noreferrer">${icon('coffee')} Buy me a coffee</a></section>`
+}
+
+function guide() {
+  return [
+    ['Connect Dreame','In Settings, select the vacuum and its cleaning mode select entity. Map each mode to the exact option exposed by Home Assistant.'],
+    ['Add rooms and rules','Use the Dreame map segment ID for each room. Choose presence sensors, a minimum occupied and vacant time, and the room priority.'],
+    ['Run and review','Queue multiple rooms from Overview. Smart Cleaning sends one room at a time. History shows outcomes, and averages use confirmed runs only.'],
+  ].map(([title,details]) => `<section class="panel"><h2>${t(title)}</h2><p>${t(details)}</p></section>`).join('')
+}
+
+function render() {
+  header()
+  if (!model) return
+  const screens = {overview,rooms,queue,history,settings,guide}
+  node('view').innerHTML = `<h1>${t(tabs.find(([key]) => key===current)[1])}</h1>`+screens[current]()
+}
+
+async function refresh(force=false) {
+  if (refreshRunning) return
+  refreshRunning = true
+  const previous = model
+  try {
+    const response = await fetch('api/status')
+    if (!response.ok) throw new Error('Offline')
+    model = await response.json()
+    online = model.connected
+  } catch {online = false}
+  finally {refreshRunning = false}
+  const nextLanguage = languageFor()
+  const changed = language !== nextLanguage
+  language = nextLanguage
+  const editing = edit || node('settings-form')?.dataset.dirty || node('view').contains(document.activeElement)
+  if (force || !previous || (!editing && (changed || JSON.stringify(previous) !== JSON.stringify(model) || (current==='queue' && model?.active)))) render()
+  else if (node('connection').dataset.online !== String(online)) header()
+}
+
+async function send(action,value,onSuccess=()=>{}) {
+  if (sending) return
+  sending = true
+  try {
+    const response = await fetch('api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})})
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error)
+    onSuccess()
+    notify('Saved')
+    await refresh(true)
+    render()
+  } catch (error) {notify(error.message)}
+  finally {sending = false}
+}
+
+document.addEventListener('click',event => {
+  const button = event.target.closest('button[type="button"],#nav button')
+  if (!button) return
+  const {tab,sub:subtab,edit:id,remove,cancel,stop} = button.dataset
+  if (tab) {current=tab;edit=null;render()}
+  else if (subtab) {sub=subtab;render()}
+  else if (button.id==='add-room') {
+    edit={...model.roomDefaults,segment:Array.from({length:255},(_,i)=>i+1).find(n=>model.rooms.every(room=>room.segment!==n)) || 1}
+    render()
+  }
+  else if (button.id==='close-edit') {edit=null;render()}
+  else if (id) {edit=model.rooms.find(room => room.id===id);render()}
+  else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
+  else if (cancel) void send('cancel',{id:cancel})
+  else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
+  else if (button.id==='enqueue') void send('queue',{ids:[...chosen],mode},()=>chosen.clear())
+})
+
+document.addEventListener('change',({target}) => {
+  const room = target.dataset.room
+  if (room) {
+    if (target.checked) chosen.add(room)
+    else chosen.delete(room)
+    node('enqueue').disabled = chosen.size===0
+  } else if (target.id==='language') {
+    if (node('settings-form').dataset.dirty && !confirm(translate('Discard unsaved settings?',language))) {target.value=preference;return}
+    preference=target.value
+    localStorage.setItem('smart-cleaning-language',preference)
+    language=languageFor()
+    render()
+  } else if (target.id==='room-filter') {roomFilter=target.value;render()}
+  else if (target.id==='result-filter') {resultFilter=target.value;render()}
+  else if (target.id==='log-filter') {logFilter=target.value;render()}
+  else if (target.name==='mode' && current==='overview') mode=target.value
+  else if (target.id==='sensor-pick' && target.value) {
+    const sensors=node('room-form').elements.sensors
+    sensors.value=[...new Set([...sensors.value.split(/[\s,]+/).filter(Boolean),target.value])].join(', ')
+    target.value=''
+  }
+})
+
+document.addEventListener('input',({target}) => {
+  if (target.form?.id !== 'settings-form') return
+  target.form.dataset.dirty='true'
+  if (target.name==='modeEntity') {
+    const options = model.entities.find(item => item.id===target.value)?.options || []
+    node('mode-options').innerHTML=options.map(item => option(item,escape(item))).join('')
+  }
+})
+
+document.addEventListener('submit',event => {
+  const form=event.target
+  if (!['settings-form','room-form'].includes(form.id)) return
+  event.preventDefault()
+  const value=Object.fromEntries(new FormData(form))
+  value.enabled=form.elements.enabled.checked
+  if (form.id==='room-form') void send('room',{...value,id:edit.id},()=>{edit=null})
+  else void send('settings',value)
+})
+
+header()
+void refresh(true)
+setInterval(()=>void refresh(),4000)
