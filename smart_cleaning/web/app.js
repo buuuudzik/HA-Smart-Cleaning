@@ -89,7 +89,7 @@ function meter(label,elapsed,target,remaining,roomMeter) {
     ? `<button type="button" class="meter-toggle" data-meter="${escape(roomMeter)}" aria-expanded="${details}"
       aria-controls="progress-${escape(roomMeter)}" aria-label="${t(label)} · ${value} · ${t('Toggle progress details')}">${value}</button>`
     : `<strong>${value}</strong>`
-  return `<div class="rule-meter"><div class="meter-label"><span>${t(label)}</span>${heading}</div>
+  return `<div class="rule-meter" data-ready="${!remaining}"><div class="meter-label"><span>${t(label)}</span>${heading}</div>
     <progress aria-label="${t(label)}" max="${target || 1}" value="${target ? elapsed : 1}"></progress>
     <small${roomMeter ? ` id="progress-${escape(roomMeter)}"` : ''}${details?'':' hidden'}>${minutes(elapsed)} / ${minutes(target)}</small></div>`
 }

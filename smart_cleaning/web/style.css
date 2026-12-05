@@ -68,10 +68,20 @@ li {padding:.3rem}
   .nav-end {margin-inline-start:0}
 }
 .rule-meters {display:grid;gap:.45rem;margin-block:.6rem}
-.rule-meter {padding:.4rem .55rem;background:var(--soft);border-radius:8px;line-height:1.3}
+.rule-meter {
+  --meter-fill:#416887;--meter-track:#d9e2e8;
+  padding:.4rem .55rem;background:#edf1f4;border-radius:8px;line-height:1.3;
+}
+@media (prefers-color-scheme:dark) {
+  .rule-meter {--meter-fill:#98c3e3;--meter-track:#40505d;background:#29353f}
+}
+.rule-meter[data-ready=true] {--meter-fill:var(--accent);--meter-track:var(--line);background:var(--soft)}
 .meter-label {display:flex;justify-content:space-between;align-items:baseline;gap:.4rem;font-size:.81rem}
 .meter-label strong {white-space:nowrap}
-.rule-meter progress {display:block;width:100%;height:.55rem;margin:.25rem 0;accent-color:var(--accent)}
+.rule-meter progress {display:block;width:100%;height:.35rem;margin:.4rem 0;appearance:none;border:0;border-radius:8px;background:var(--meter-track);accent-color:var(--meter-fill)}
+.rule-meter progress::-webkit-progress-bar {border-radius:8px;background:var(--meter-track)}
+.rule-meter progress::-webkit-progress-value {border-radius:8px;background:var(--meter-fill)}
+.rule-meter progress::-moz-progress-bar {border-radius:8px;background:var(--meter-fill)}
 #plan-canvas {display:block;width:100%;height:auto;border-radius:8px;cursor:crosshair;outline:1px solid var(--line)}
 .plan-actions {margin-top:.8rem}
 #plan-route li {padding-block:.3rem}
