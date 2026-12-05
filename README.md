@@ -47,7 +47,13 @@ In **Settings → Quiet hours**, enable lower suction and set the start and end 
 
 ## Dashboard cards
 
-Open **Smart Cleaning → Dashboard cards** for interactive demos and copyable card configurations. In Home Assistant, add the displayed resource URL as a **JavaScript module** under **Settings → Dashboards → Resources**. Then add a **Manual** card and paste the YAML from Smart Cleaning. If Resources is hidden, enable Advanced Mode in your Home Assistant profile. The cards use Home Assistant app ingress and require administrator access.
+Open **Smart Cleaning → Dashboard cards** for interactive demos and copyable card configurations. In Home Assistant, add the displayed resource URL as a **JavaScript module** under **Settings → Dashboards → Resources**. Then add a **Manual** card and paste the YAML from Smart Cleaning. If Resources is hidden, enable Advanced Mode in your Home Assistant profile. Administrator controls use Home Assistant app ingress. To enable read-only system and room cards for standard users, start the updated app (or use **Reinstall card file**), add the following top-level entry to Home Assistant’s `configuration.yaml`, then restart Home Assistant Core:
+
+```yaml
+smart_cleaning:
+```
+
+The account must have read access to the configured vacuum. The cards show robot status, active rooms and last cleaning times. To restrict cards to administrators, enable **Administrator-only dashboard cards** in Smart Cleaning Settings.
 
 The system card shows the robot, schedule, active task, queue and estimated finish, with controls for automation and scheduled hours. The room card shows occupancy, readiness and cleaning history with one-tap **Vacuum** and **Vacuum and mop** actions. Select a room before copying the room-card YAML. Demos simulate the actions locally.
 

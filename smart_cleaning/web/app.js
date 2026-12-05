@@ -596,6 +596,7 @@ function settings() {
     <div class="fields">
     ${checkbox('quietEnabled',s.quietEnabled,'Use lower suction during quiet hours')}
     ${field('Suction select for Home Assistant areas',input('suctionEntity',s.suctionEntity,'text','list="select-entities"'))}
+    ${checkbox('widgetsAdminOnly',s.widgetsAdminOnly,'Administrator-only dashboard cards')}
     ${checkbox('allowRobotSuction',s.allowRobotSuction,'Allow robot suction when a level cannot be set')}
     ${field('Quiet hours start',input('quietStart',s.quietStart,'time','required'))}
     ${field('Quiet hours end',input('quietEnd',s.quietEnd,'time','required'))}
@@ -631,6 +632,8 @@ function widgets() {
     <div class="actions"><input id="widget-resource" readonly size="48" aria-label="${t('Dashboard resource URL')}" value="${escape(resource)}">
     ${action('Copy resource URL','data-copy="widget-resource"')}${action('Reinstall card file','id="install-cards"')}</div>
     </section>
+    <p>${t('For standard accounts, add the following entry to Home Assistant configuration.yaml and restart Home Assistant Core.')}</p>
+    <div class="actions"><input id="widget-integration" readonly value="smart_cleaning:" aria-label="${t('Card configuration')}"> ${action('Copy YAML','data-copy="widget-integration"')}</div>
     <p class="muted">${t('The demos use sample data. Their controls do not send commands to your robot.')}</p>
     <div class="widget-grid"><section class="panel"><h2>${t('System card')}</h2>
     ${config('widget-system-yaml',yamlSystem)}<smart-cleaning-card id="widget-demo-system"></smart-cleaning-card></section>
@@ -925,7 +928,7 @@ document.addEventListener('submit',async event => {
   const value=Object.fromEntries(new FormData(form))
   value.enabled=form.elements.enabled.checked
   if (form.id==='room-form') void send('room',{...value,ignoreShortPresence:form.elements.ignoreShortPresence.checked,selectMap:value.selectMap==='yes',id:edit.id},()=>{edit=null})
-  else void send('settings',{...value,quietEnabled:form.elements.quietEnabled.checked,allowRobotSuction:form.elements.allowRobotSuction.checked})
+  else void send('settings',{...value,quietEnabled:form.elements.quietEnabled.checked,allowRobotSuction:form.elements.allowRobotSuction.checked,widgetsAdminOnly:form.elements.widgetsAdminOnly.checked})
 })
 
 header()

@@ -1,7 +1,7 @@
 import http from 'node:http'
 import {setTimeout as wait} from 'node:timers/promises'
 import {randomUUID} from 'node:crypto'
-import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
+import {chmodSync,lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
@@ -33,6 +33,7 @@ let dispatching = false
 let persistedAt = 0
 let nativeCatalog, catalogRequest, catalogCheckedAt = 0
 
+const home = process.env.SMART_CLEANING_HA_CONFIG || '/homeassistant'
 const cardPath = process.env.SMART_CLEANING_CARDS || '/homeassistant/www/smart-cleaning'
 const cardFile = new URL('web/dashboard-card.js',import.meta.url)
 
@@ -42,6 +43,14 @@ async function installCards() {
   const temporary = destination+'.'+randomUUID()+'.tmp'
   await copyFile(cardFile,temporary)
   await rename(temporary,destination)
+  const integration = join(home,'custom_components','smart_cleaning')
+  await mkdir(integration,{recursive:true})
+  for (const filename of ['manifest.json','__init__.py']) {
+    const target = join(integration,filename)
+    const staging = target+'.'+randomUUID()+'.tmp'
+    await copyFile(new URL('custom_components/smart_cleaning/'+filename,import.meta.url),staging)
+    await rename(staging,target)
+  }
 }
 if (process.env.SUPERVISOR_TOKEN) installCards().catch(error=>{
   console.warn('Smart Cleaning dashboard card installation:',error.message)
@@ -373,7 +382,7 @@ function readSettings(value) {
     vacuumThenMopOption:text(value.vacuumThenMopOption ?? ''),
     enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
     cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
-    forceQuiet:value.forceQuiet === true,allowRobotSuction:value.allowRobotSuction === true,suctionEntity:entity(value.suctionEntity ?? '','select'),
+    widgetsAdminOnly:value.widgetsAdminOnly === true,forceQuiet:value.forceQuiet === true,allowRobotSuction:value.allowRobotSuction === true,suctionEntity:entity(value.suctionEntity ?? '','select'),
     quietEnabled:value.quietEnabled === true,quietStart:clock(value.quietStart ?? defaults.quietStart),
     quietEnd:clock(value.quietEnd ?? defaults.quietEnd),quietSuction:bounded(value.quietSuction ?? defaults.quietSuction,0,1),
   }
@@ -763,3 +772,35 @@ http.createServer(async (req,res) => {
     json(res,{error:error.message},400)
   }
 }).listen(Number(process.env.PORT || 8099),process.env.SMART_CLEANING_BIND || '0.0.0.0')
+
+
+if (process.env.SUPERVISOR_TOKEN) {
+  const socketDir = join(home,'.smart_cleaning')
+  const socket = join(socketDir,'cards.sock')
+  try {
+    mkdirSync(socketDir,{recursive:true,mode:0o700})
+    try {
+      if (!lstatSync(socket).isSocket()) throw new Error('Dashboard socket path is occupied')
+      unlinkSync(socket)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+    const bridge = http.createServer((req,res)=>{
+      if (req.method !== 'GET' || req.url !== '/status') return json(res,{error:'Not found'},404)
+      const vacuum = data.settings.vacuum
+      const history = roomCleaningHistory(data.history.filter(job=>job.vacuum===vacuum),Date.now(),timezone)
+      const rooms = data.rooms.map(({id,name,icon})=>{
+        const {lastVacuum,lastMop} = history.get(id) ?? {}
+        return {id,name,icon,lastVacuum,lastMop}
+      })
+      const active = data.active?.vacuum === vacuum && data.active?.startedAt
+        ? {roomIds:jobRooms(data.active).map(room=>room.roomId),mode:data.active.mode} : null
+      json(res,{vacuum,widgetsAdminOnly:data.settings.widgetsAdminOnly,connected,timeZone:timezone ?? null,
+        robot:states.get(vacuum)?.state ?? null,rooms,active})
+    })
+    bridge.on('error',error=>console.warn('Smart Cleaning dashboard bridge:',error.message))
+    bridge.listen(socket,()=>chmodSync(socket,0o600))
+  } catch (error) {
+    console.warn('Smart Cleaning dashboard bridge:',error.message)
+  }
+}

@@ -1,4 +1,6 @@
 const translations = {
+  'For standard accounts, add the following entry to Home Assistant configuration.yaml and restart Home Assistant Core.':['Dla zwykłych kont dodaj poniższy wpis do configuration.yaml i zrestartuj Home Assistant Core.','Für Standardkonten den folgenden Eintrag zu configuration.yaml hinzufügen und Home Assistant Core neu starten.'],
+  'Administrator-only dashboard cards':['Widżety tylko dla administratorów','Dashboard-Karten nur für Administratoren'],
   "This cleaning result cannot be confirmed":["Nie można potwierdzić tego wyniku sprzątania", "Dieses Reinigungsergebnis kann nicht bestätigt werden"],
   "Confirmed in history":["Potwierdzone ręcznie w historii", "Im Verlauf manuell bestätigt"],
   "Confirm this cleaning result?":["Potwierdzić wykonane sprzątanie?", "Dieses Reinigungsergebnis bestätigen?"],

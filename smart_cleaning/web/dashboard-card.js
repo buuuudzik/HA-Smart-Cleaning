@@ -23,6 +23,9 @@ export function roomIcon(key) {
 }
 
 const words = {
+  'Read-only view':['Podgląd bez sterowania','Schreibgeschützte Ansicht'],
+  'No dashboard access':['Brak dostępu do danych widżetu','Kein Zugriff auf die Kartendaten'],
+  'Enable the Smart Cleaning integration in Home Assistant':['Włącz integrację Smart Cleaning w Home Assistant','Aktiviere die Smart-Cleaning-Integration in Home Assistant'],
   'Overview':['Przegląd','Übersicht'], 'Smart Cleaning room':['Pokój Smart Cleaning','Smart-Cleaning-Raum'],
   'Robot':['Robot','Roboter'], 'Automation':['Automatyka','Automatik'], 'Enable':['Włącz','Aktivieren'],
   'Disable':['Wyłącz','Deaktivieren'], 'On':['Włączona','An'], 'Off':['Wyłączona','Aus'],
@@ -179,20 +182,22 @@ class SmartCleaningCard extends HTMLElement {
     return decode(words[key]?.[{pl:0,de:1}[lang]] ?? key)
   }
   time(value) {
-    return value ? decode(new Intl.DateTimeFormat(this.language ?? 'en',{dateStyle:'short',timeStyle:'short',timeZone:this.data?.timeZone}).format(value)) : '—'
+    return value ? decode(new Intl.DateTimeFormat(this.language ?? 'en',{dateStyle:'short',timeStyle:'short',timeZone:this.data?.timeZone ?? undefined}).format(value)) : '—'
   }
   async refresh(force=false) {
     if (!this.isConnected || !this.config || this.config.demo || !this._hass || this.fetching || this.sending) return
-    if (this._hass.user?.is_admin===false) {
-      this.error='Administrator access is required'
-      return this.render()
-    }
-    if (!this.slug) {this.error='Smart Cleaning panel not found';return this.render()}
+    const limited = this._hass.user?.is_admin !== true
+    if (!limited && !this.slug) {this.error='Smart Cleaning panel not found';return this.render()}
     this.fetching=true
     const previous=this.data
     const error=this.error
-    try {this.data=await getState(this._hass,this.slug);this.error=''}
-    catch (error) {this.error=error.message || String(error);this.data=null}
+    try {
+      this.data=limited ? await this._hass.callWS({type:'smart_cleaning/status'}) : await getState(this._hass,this.slug)
+      this.error=this.data.accessDenied ? 'No dashboard access' : ''
+      if (this.data.accessDenied) this.data=null
+      else if (limited) this.data={...this.data,limited:true}
+    }
+    catch (error) {this.error=limited && error.code==='unknown_command' ? 'Enable the Smart Cleaning integration in Home Assistant' : error.message || String(error);this.data=null}
     finally {this.fetching=false}
     const editing=this.shadowRoot.activeElement?.matches('input,select')
     if (force || (!editing && (previous!==this.data || error!==this.error))) this.render()
@@ -257,6 +262,18 @@ class SmartCleaningCard extends HTMLElement {
         ? this.button('queue','Start room default',{id:room.id,mode:room.mode,disabled:!connected || Boolean(room.segmentProblem)}) : ''}</div>
       ${this.active(room.id)}${this.queue(room.id)}`
   }
+  readOnlyView(scoped,room) {
+    const data=this.data
+    if (scoped && !room) return `<p>${this.tr('Room not found. Check room_id in the card configuration.')}</p>`
+    return `<small>${this.tr('Read-only view')}</small>
+      <div class="row"><span>${this.tr('Robot')}</span><span class="tag">${this.tr(data.connected ? data.robot || 'unknown' : 'Offline')}</span></div>
+      ${(scoped ? [room] : data.rooms).map(item=>`<div class="group">
+        ${scoped ? '' : `<strong>${decode(item.name)}</strong>`}
+        ${data.active?.roomIds.includes(item.id) ? `<p>${this.tr('Cleaning now')} · ${this.tr(data.active.mode)}</p>` : ''}
+        <div class="row"><span>${this.tr('Last vacuumed')}</span><span>${this.time(item.lastVacuum)}</span></div>
+        <div class="row"><span>${this.tr('Last mopped')}</span><span>${this.time(item.lastMop)}</span></div>
+      </div>`).join('')}`
+  }
   render() {
     if (!this.config) return
     const scoped=this.localName===types.room
@@ -269,13 +286,13 @@ class SmartCleaningCard extends HTMLElement {
       <header class="head">${robot}${scoped&&room?roomIcon(room.icon):''}${title}${this.config.demo?`<span class="tag">${this.tr('Demo')}</span>`:''}</header>
       <div class="content">
       ${this.error?`<p class="problem" role="status">${this.tr(this.error)}</p>`:''}
-      ${this.data?(scoped?this.roomView(room):this.system()):this.error?'':`<p>${this.tr('Connect to Smart Cleaning')}</p>`}
-      ${this.slug && !this.config.demo?`<p><a href="/${encodeURIComponent(this.slug)}">${this.tr('Open Smart Cleaning')}</a></p>`:''}
+      ${this.data?(this.data.limited?this.readOnlyView(scoped,room):scoped?this.roomView(room):this.system()):this.error?'':`<p>${this.tr('Connect to Smart Cleaning')}</p>`}
+      ${this.slug && !this.config.demo && this._hass?.user?.is_admin?`<p><a href="/${encodeURIComponent(this.slug)}">${this.tr('Open Smart Cleaning')}</a></p>`:''}
       </div></ha-card>`
   }
   async clickAction(event) {
     const button=event.target.closest('button[data-action]')
-    if (!button || button.disabled || this.sending) return
+    if (!button || button.disabled || this.sending || (!this.config.demo && !this._hass?.user?.is_admin)) return
     const {action,id}=button.dataset
     const s=this.data
     let command=action,value={id}

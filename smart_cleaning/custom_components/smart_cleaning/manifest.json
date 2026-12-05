@@ -1,0 +1,9 @@
+{
+  "domain": "smart_cleaning",
+  "name": "Smart Cleaning",
+  "documentation": "https://github.com/buuuudzik/HA-Smart-Cleaning",
+  "version": "0.1.34",
+  "iot_class": "local_polling",
+  "dependencies": ["websocket_api"],
+  "codeowners": ["@buuuudzik"]
+}
