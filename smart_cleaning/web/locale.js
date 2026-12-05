@@ -1,4 +1,5 @@
 const translations = {
+  'Selected rooms':['Wybrane pokoje','Ausgewählte Räume'],
   'vacuumThenMop':['Najpierw odkurzanie, potem mycie','Erst saugen, dann wischen'],
   'Sequential option':['Opcja odkurzania, a potem mycia','Option Erst saugen, dann wischen'],
   'Cleaning passes':['Liczba przejazdów','Anzahl der Durchgänge'],

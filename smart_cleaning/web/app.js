@@ -127,6 +127,27 @@ function roomCard(room,pick) {
     <div><dt>${t('Last mopped')}</dt><dd>${date(room.lastMop)}</dd></div></dl>
     ${pick?'':`<div class="actions">${action('Edit','data-edit="'+room.id+'"','settings')}${action('Remove','data-remove="'+room.id+'"')}</div>`}</article>`
 }
+function selectedRooms() {
+  return model.rooms.filter(room => chosen.has(room.id) && !room.segmentProblem)
+}
+function availableModes() {
+  return modes.filter(key => key !== 'vacuumThenMop' || model.settings.vacuumThenMopOption)
+}
+function queueToolbar() {
+  const values=availableModes()
+  if (!values.includes(mode)) mode=values[0]
+  const count=selectedRooms().length
+  return `<div class="queue-toolbar">
+    <div class="queue-selection" aria-live="polite">
+      <span class="queue-selection-icon">${icon('rooms')}</span>
+      <span><strong>${t('Selected rooms')}</strong><span class="queue-count" id="queue-count">${count}</span></span>
+    </div>
+    <div class="queue-controls">
+      ${field('Cleaning mode',select('mode',values,mode))}
+      ${action('Add to queue','id="enqueue" class="primary"'+(count?'':' disabled'),'plus')}
+    </div>
+  </div>`
+}
 function overview() {
   const metric = (label,value) => `<div class="metric"><span class="muted">${t(label)}</span><strong>${value}</strong></div>`
   return `<div class="metrics">${metric('Robot',`<span class="robot-state ${model.robot==='cleaning' || model.robot==='returning'?'in-motion':''}">${icon('robot')}${model.robot ? t(model.robot) : '—'}</span>`)}${metric('Automation',t(model.settings.enabled?'On':'Off'))}${metric('Pending',model.queue.length)}</div>
@@ -135,7 +156,7 @@ function overview() {
   ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
   <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
-  <div class="actions">${field('Cleaning mode',select('mode',modes.filter(key=>key!=='vacuumThenMop' || model.settings.vacuumThenMopOption),mode))}${action('Add to queue','id="enqueue" class="primary"'+(chosen.size?'':' disabled'),'plus')}</div></section>` :
+  ${queueToolbar()}</section>` :
   `<p>${t('Add a room to get started.')}</p>${action('Add room','data-tab="rooms"','plus')}`}`
 }
 
@@ -458,7 +479,7 @@ document.addEventListener('click',event => {
   else if (button.id==='suggest-modes') suggestModes()
   else if (button.id==='enqueue') {
     if (!model.settings.modeEntity || !model.settings[mode+'Option']) return notify('Configure the selected cleaning mode in Settings')
-    const ids=model.rooms.filter(room => chosen.has(room.id) && !room.segmentProblem).map(room=>room.id)
+    const ids=selectedRooms().map(room=>room.id)
     if (ids.length) void send('queue',{ids,mode},()=>chosen.clear())
   }
 })
@@ -468,7 +489,9 @@ document.addEventListener('change',({target}) => {
   if (room) {
     if (target.checked) chosen.add(room)
     else chosen.delete(room)
-    node('enqueue').disabled = chosen.size===0
+    const count=selectedRooms().length
+    node('queue-count').textContent=count
+    node('enqueue').disabled=count===0
   } else if (target.id==='widget-room') {
     widgetRoom=target.value
     const code=node('widget-room-yaml')
