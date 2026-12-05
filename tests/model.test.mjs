@@ -92,3 +92,17 @@ test('room progress exposes the exact counters used by the automatic rule', asyn
     interval:{elapsed:10*minute,target:60*minute},
   })
 })
+
+test('quiet hours set suction only on new tasks that include vacuuming and can cross midnight', async () => {
+  const {segmentServiceData} = await import('../smart_cleaning/model.mjs')
+  const job = {vacuum:'vacuum.robot',segment:4,mode:'vacuum'}
+  const settings = {quietEnabled:true,quietStart:'21:00',quietEnd:'07:00',quietSuction:0}
+  const night = Date.parse('2026-01-01T22:00:00Z')
+  const day = Date.parse('2026-01-01T13:00:00Z')
+  const base = {entity_id:job.vacuum,segments:[job.segment]}
+  assert.deepEqual(segmentServiceData(job,settings,night,'Europe/Warsaw'),{...base,suction_level:0})
+  assert.deepEqual(segmentServiceData({...job,mode:'both'},{...settings,quietSuction:1},night,'Europe/Warsaw'),{...base,suction_level:1})
+  assert.deepEqual(segmentServiceData({...job,mode:'mop'},settings,night,'Europe/Warsaw'),base)
+  assert.deepEqual(segmentServiceData(job,settings,day,'Europe/Warsaw'),base)
+  assert.deepEqual(segmentServiceData(job,{...settings,quietEnabled:false},night,'Europe/Warsaw'),base)
+})

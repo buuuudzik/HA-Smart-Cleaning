@@ -216,6 +216,14 @@ function settings() {
     ${field('Dock cooldown (min)',input('cooldown',s.cooldown,'number','required min="0" max="60"'))}
     ${field('Monitoring timeout (min)',input('timeout',s.timeout,'number','required min="5" max="240"'))}
     ${checkbox('enabled',s.enabled,'Automatic cleaning')}
+    </div><h2>${icon('clock')} ${t('Quiet hours')}</h2>
+    <p class="muted">${t('Applies to new vacuuming tasks started within these hours.')}</p>
+    <div class="fields">
+    ${checkbox('quietEnabled',s.quietEnabled,'Use lower suction during quiet hours')}
+    ${field('Quiet hours start',input('quietStart',s.quietStart,'time','required'))}
+    ${field('Quiet hours end',input('quietEnd',s.quietEnd,'time','required'))}
+    ${field('Suction during quiet hours',`<select name="quietSuction">${option('0',t('Quiet'),String(s.quietSuction))}
+    ${option('1',t('Standard'),String(s.quietSuction))}</select>`)}
     </div><div class="actions"><button class="primary">${icon('check')}${t('Save')}</button>
     ${action('Suggest Dreame modes','id="suggest-modes"','robot')}</div></form>
     <section class="panel"><div class="fields">${field('Language',`<select id="language">${option('auto',t('Match Home Assistant'),preference)}${option('en','English',preference)}${option('pl','Polski',preference)}${option('de','Deutsch',preference)}</select>`)}</div></section>
@@ -378,7 +386,7 @@ document.addEventListener('submit',async event => {
       return
     }
     void send('schedule',value)
-  } else void send('settings',value)
+  } else void send('settings',{...value,quietEnabled:form.elements.quietEnabled.checked})
 })
 
 header()

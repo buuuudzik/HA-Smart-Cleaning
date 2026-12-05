@@ -21,6 +21,10 @@ The room display name is freely editable. You can also save the name shown on th
 
 In **Overview**, set the automation switch and time window. Room progress bars show the remaining occupied time, vacancy wait and minimum interval between attempts. For a running job, the estimated time remaining uses the average of confirmed runs for that room and cleaning mode when there is enough data for an estimate.
 
+## Quiet hours
+
+In **Settings → Quiet hours**, enable lower suction and set the start and end times. The schedule uses the Home Assistant time zone and can span midnight. Equal times apply all day. Choose **Quiet** or **Standard**. The setting applies to new manual and automatic tasks that include vacuuming, based on their actual start time.
+
 ## Configuration backup
 
 Under **Settings → Configuration backup**, download a JSON copy of the robot settings and rooms or restore one. Import replaces the configuration, preserves the job history and leaves global automation paused. A room without a segment ID can be imported and edited. Enter its actual Dreame segment ID before running it.

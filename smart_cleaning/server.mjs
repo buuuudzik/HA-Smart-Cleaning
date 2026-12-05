@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, segmentServiceData, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -14,6 +14,7 @@ mkdirSync(dir,{recursive:true})
 let data
 try {data = JSON.parse(readFileSync(file,'utf8'))}
 catch (error) {if (error.code !== 'ENOENT') throw error; data = blank()}
+data.settings = {...defaults,...data.settings}
 const states = new Map()
 const trackedSensors = new Set()
 function updateTrackedSensors() {
@@ -148,10 +149,15 @@ async function dispatch(job, now) {
       if (!data.settings.enabled || !room?.enabled) throw new Error('Automation disabled')
       if (!inWindow(Date.now(),timezone,data.settings.start,data.settings.end)) throw new Error('Outside cleaning hours')
     }
+    const payload = segmentServiceData(job,data.settings,Date.now(),timezone)
+    if (payload.suction_level !== undefined) {
+      active.quietSuction = payload.suction_level
+      log(data,'Quiet suction requested',job.name)
+    }
     active.segmentRequested = true
     save()
     segmentCommand = true
-    await call('dreame_vacuum','vacuum_clean_segment',{entity_id:job.vacuum,segments:[job.segment]})
+    await call('dreame_vacuum','vacuum_clean_segment',payload)
     if (data.active === active) active.accepted = true
     save()
   } catch (error) {
@@ -230,6 +236,8 @@ function readSettings(value) {
     vacuumOption:text(value.vacuumOption),mopOption:text(value.mopOption),bothOption:text(value.bothOption),
     enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
     cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
+    quietEnabled:value.quietEnabled === true,quietStart:clock(value.quietStart ?? defaults.quietStart),
+    quietEnd:clock(value.quietEnd ?? defaults.quietEnd),quietSuction:bounded(value.quietSuction ?? defaults.quietSuction,0,1),
   }
 }
 function readRoom(value,id) {

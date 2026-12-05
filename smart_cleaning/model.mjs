@@ -4,6 +4,7 @@ export const modes = ['vacuum', 'mop', 'both']
 export const defaults = {
   vacuum:'', modeEntity:'', vacuumOption:'', mopOption:'', bothOption:'',
   enabled:false, start:'08:00', end:'21:00', cooldown:3, timeout:90,
+  quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
 }
 export const roomDefaults = {
   name:'', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
@@ -24,6 +25,14 @@ export function inWindow(now, zone, start, end) {
   }
   const time = clockFormat.format(now)
   return start === end || (start < end ? time >= start && time < end : time >= start || time < end)
+}
+
+export function segmentServiceData(job, settings, now, zone) {
+  const payload = {entity_id:job.vacuum,segments:[job.segment]}
+  if (settings.quietEnabled && job.mode !== 'mop' && inWindow(now,zone,settings.quietStart,settings.quietEnd)) {
+    payload.suction_level = settings.quietSuction
+  }
+  return payload
 }
 
 export function entitiesFor(room) {
