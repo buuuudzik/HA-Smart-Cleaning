@@ -20,7 +20,7 @@ const tabs = [
   ['overview','Overview','robot'],['rooms','Rooms','rooms'],['floor','Floor plan','rooms'],['queue','Queue','list'],
   ['history','History & logs','clock'],['widgets','Dashboard cards','rooms'],['settings','Settings','settings'],['guide','Guide','help'],
 ]
-const modes = ['vacuum','mop','both','vacuumThenMop']
+const modes = ['vacuum','mop','both','vacuumThenMop','quick','quiet','lowEnergy','autoMop']
 const results = ['completed','partial','unverified','failed']
 const chosen = new Set()
 let current = 'overview', sub = 'History', mode, roomFilter = '', resultFilter = '', logFilter = ''
@@ -102,7 +102,7 @@ function jobProgress(job) {
 function setup() {
   const missing = model.rooms.some(room => room.segmentProblem)
   const settings = model.settings
-  const needsMode = !settings.vacuum || !settings.modeEntity || !modes.some(key => settings[key+'Option'])
+  const needsMode = !settings.vacuum || !settings.modeEntity || !model.availableModes.length
   if (!missing && !needsMode) return ''
   return `<section class="panel"><h2>${t('Finish Dreame setup')}</h2>
   ${needsMode ? `<p>${t('Choose the Dreame cleaning mode entity and map at least one mode.')}</p>${action('Configure robot','data-tab="settings"','settings')}` : ''}
@@ -198,7 +198,7 @@ function roomPauseControls(room) {
 
 function quickRoomActions(room) {
   const button = (label,mode,primary=false) => {
-    const reason = room.segmentProblem || (!model.settings.vacuum || !model.settings.modeEntity || !model.settings[mode+'Option']
+    const reason = room.segmentProblem || (!model.settings.vacuum || !model.settings.modeEntity || !model.availableModes.includes(mode)
       ? 'Configure the selected cleaning mode in Settings' : '')
     return action(label,`data-clean-room="${escape(room.id)}" data-clean-mode="${escape(mode)}"
       ${primary?'class="primary"':''} ${reason?`disabled title="${t(reason)}"`:''}`)
@@ -236,12 +236,12 @@ function selectedRooms() {
   return model.rooms.filter(room => chosen.has(room.id) && !room.segmentProblem)
 }
 function availableModes() {
-  return modes.filter(key => key !== 'vacuumThenMop' || model.settings.vacuumThenMopOption)
+  return model.availableModes.length ? model.availableModes : ['vacuum','mop','both']
 }
 function queueToolbar() {
   const values=availableModes()
   if (!values.includes(mode)) {
-    mode=model.settings.bothOption ? 'both' : values.find(key=>model.settings[key+'Option']) ?? 'both'
+    mode=values.includes('both') ? 'both' : values[0]
   }
   const count=selectedRooms().length
   return `<div class="queue-toolbar">
@@ -324,7 +324,7 @@ function roomEditor() {
   const room = edit
   const level = (key,values) => `<select name="${key}">${option('',t('Use robot default'),String(room[key] ?? ''))}
     ${values.map(([value,label])=>option(String(value),t(label),String(room[key]))).join('')}</select>`
-  const roomModes=modes.filter(key=>key!=='vacuumThenMop' || model.settings.vacuumThenMopOption || key===room.mode)
+  const roomModes=modes.filter(key=>key===room.mode || availableModes().includes(key))
   const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
   const explain = (id,label,control,help,full=false) =>
     `<div class="room-field ${full?'full':''}">${field(label,control.replace(/^<(input|select) /,`<$1 aria-describedby="room-help-${id}" `))}
@@ -374,7 +374,7 @@ function rooms() {
 
 function queuedRoom(job,index) {
   const id=escape(job.id)
-  const choices=modes.filter(mode => mode===job.mode || model.settings[mode+'Option'])
+  const choices=modes.filter(mode => mode===job.mode || model.availableModes.includes(mode))
   const move = (direction,label,arrow,disabled) => `<button type="button" class="queue-move"
     data-queue-move="${id}" data-direction="${direction}" aria-label="${t(label)} · ${escape(job.name)}"
     title="${t(label)}" ${disabled?'disabled':''}><span aria-hidden="true">${arrow}</span></button>`
@@ -393,7 +393,7 @@ function queue() {
   const candidates = model.rooms.filter(room => room.rule.score !== undefined && job?.roomId !== room.id)
     .sort((a,b) => b.rule.score-a.rule.score)
   return `<section class="panel"><h2>${t('Cleaning now')}</h2>
-    ${job ? `<h3>${escape(job.name)} · ${t(job.mode)}</h3>
+    ${job ? `<h3>${escape(job.name)} · ${t(job.mode)}${job.profile?' · '+escape(job.profile):''}</h3>
     ${job.startedAt?jobProgress(job):`<p>${t(job.accepted?'Command accepted — waiting for the robot to start':'Waiting for robot confirmation')}</p>`}
     ${job.dispatchError?`<p class="warn">${escape(job.dispatchError)}</p>`:''}
     ${action('Return to dock','data-stop="'+job.id+'"'+(job.stopRequested?' disabled':''),'robot')}` : t('No active task')}</section>
@@ -433,7 +433,7 @@ function history() {
   } else {
     content = filter + table(['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
       .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter))
-      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
+      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
   }
   return tabs+`<section class="panel">${content}</section>`
 }
@@ -655,7 +655,7 @@ document.addEventListener('click',event => {
   else if (button.id==='sensor-add') changeSensors(node('sensor-pick').value.trim())
   else if (button.id==='suggest-modes') suggestModes()
   else if (button.id==='enqueue') {
-    if (!model.settings.modeEntity || !model.settings[mode+'Option']) return notify('Configure the selected cleaning mode in Settings')
+    if (!model.settings.modeEntity || !model.availableModes.includes(mode)) return notify('Configure the selected cleaning mode in Settings')
     const ids=selectedRooms().map(room=>room.id)
     if (ids.length) void send('queue',{ids,mode},()=>chosen.clear())
   }
@@ -721,7 +721,7 @@ function suggestModes() {
   if (!entity?.options?.length) return notify('Choose the Dreame cleaning mode entity first')
   modeEntity.value=entity.id
   modeEntity.dispatchEvent(new Event('input',{bubbles:true}))
-  const accepted={vacuum:['sweeping','vacuum','vacuuming'],mop:['mopping','mop'],both:['sweeping_and_mopping','vacuum_and_mop','vacuuming_and_mopping'],vacuumThenMop:['mopping_after_sweeping','mop_after_vacuum','vacuum_then_mop','sweeping_then_mopping']}
+  const accepted={vacuum:['sweeping','vacuum','vacuuming','quiet'],mop:['mopping','mop'],both:['sweeping_and_mopping','vacuum_and_mop','vacuuming_and_mopping','auto'],vacuumThenMop:['mopping_after_sweeping','mop_after_vacuum','vacuum_then_mop','sweeping_then_mopping','deep_clean']}
   for (const [mode,aliases] of Object.entries(accepted)) {
     const field=form.elements[mode+'Option']
     if (field.value && entity.options.includes(field.value)) continue

@@ -31,6 +31,7 @@ const words = {
   'No jobs queued':['Kolejka jest pusta','Warteschlange ist leer'], 'Cleaning now':['Bieżące zadanie','Aktuelle Aufgabe'],
   'Return to dock':['Wróć do stacji','Zur Station'], 'Estimated finish':['Szacowany koniec','Voraussichtliches Ende'],
   'Room':['Pokój','Raum'], 'Cleaning mode':['Tryb sprzątania','Reinigungsmodus'], 'vacuum':['Odkurzanie','Saugen'],
+  'quick':['Quick','Quick'], 'quiet':['Quiet','Quiet'], 'lowEnergy':['Low Energy','Low Energy'], 'autoMop':['AutoMop','AutoMop'],
   'vacuumThenMop':['Najpierw odkurzanie, potem mycie','Erst saugen, dann wischen'],
   'mop':['Mycie','Wischen'], 'both':['Odkurzanie i mycie','Saugen und Wischen'],
   'Last vacuumed':['Ostatnie odkurzanie','Zuletzt gesaugt'], 'Last mopped':['Ostatnie mycie','Zuletzt gewischt'],

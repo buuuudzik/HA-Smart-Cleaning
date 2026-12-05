@@ -1,4 +1,8 @@
 const translations = {
+  'quick':['Quick (szybkie odkurzanie i mycie)','Quick (schnell saugen und wischen)','Quick (fast vacuum and mop)'],
+  'quiet':['Quiet (ciche odkurzanie)','Quiet (leise saugen)','Quiet (quiet vacuuming)'],
+  'lowEnergy':['Low Energy (ciche odkurzanie i mycie)','Low Energy (leise saugen und wischen)','Low Energy (quiet vacuum and mop)'],
+  'autoMop':['AutoMop (profil Dreame)','AutoMop (Dreame-Profil)','AutoMop (Dreame profile)'],
   'Retry with robot suction':['Ponów z mocą robota','Mit Robotersaugleistung wiederholen'],
   'Retry using the level set on the robot? The robot may be louder.':['Ponowić z mocą ustawioną w robocie? Robot może pracować głośniej.','Mit der Einstellung des Roboters wiederholen? Er kann dabei lauter sein.'],
   'Allow robot suction when a level cannot be set':['Pozwól sprzątać z mocą ustawioną w robocie, gdy nie można jej zmienić','Robotereinstellung verwenden, wenn die Saugleistung nicht gesetzt werden kann'],

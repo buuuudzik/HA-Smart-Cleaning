@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -131,7 +131,7 @@ function call(domain,service,service_data) {
 }
 
 function modeOption(mode) {
-  return data.settings[mode+'Option']
+  return data.settings[mode+'Option'] || dreameProfiles(states.get(data.settings.modeEntity)?.attributes?.options)[mode]
 }
 
 let suctionRetryAt=0
@@ -174,9 +174,11 @@ async function dispatch(job, now) {
   let segmentCommand = false
   try {
     const {settings} = data
-    const option = modeOption(job.mode)
+    const modeState = states.get(settings.modeEntity)
+    const limit=quietLimit(job,settings,now,timezone)
+    const profile=resolveCleaningProfile(modeState?.attributes?.options,job.mode,settings[job.mode+'Option'],limit)
+    const {option}=profile
     if (settings.modeEntity) {
-      const modeState = states.get(settings.modeEntity)
       if (!option || !Array.isArray(modeState?.attributes.options) || !modeState.attributes.options.includes(option)) {
         throw new Error('Configured cleaning mode is unavailable')
       }
@@ -226,8 +228,9 @@ async function dispatch(job, now) {
       if (!data.settings.enabled || !room?.enabled) throw new Error('Automation disabled')
       if (!inWindow(Date.now(),timezone,data.settings.start,data.settings.end)) throw new Error('Outside cleaning hours')
     }
-    const sentAt=Date.now()
-    const payload = segmentServiceData(job,data.settings,sentAt,timezone)
+    const payload = segmentServiceData(job,data.settings,now,timezone)
+    if (profile.usesQuietProfile) delete payload.suction_level
+    active.profile=option
     if (nativeArea && (payload.water_volume != null || payload.repeats != null)) {
       throw new Error('Home Assistant area cleaning cannot apply custom water level or passes')
     }
@@ -264,8 +267,8 @@ async function dispatch(job, now) {
       activity.lastAttempt=previousAttempt
       throw new Error('Room is no longer eligible for automatic cleaning')
     }
-    if (suctionApplied && quietLimit(job,data.settings,sentAt,timezone) != null) {
-      active.quietSuction = payload.suction_level
+    if (profile.usesQuietProfile || (suctionApplied && limit != null)) {
+      active.quietSuction = profile.usesQuietProfile ? 0 : payload.suction_level
       log(data,'Quiet suction requested',job.name)
     }
     active.segmentRequested = true
@@ -489,7 +492,7 @@ function summary(includePlan) {
   const stats = statistics(data.history)
   const cleaningHistory = roomCleaningHistory(data.history,now,timezone)
   const average = data.active && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
-  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,map,segments:map.segments,
+  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,map,segments:map.segments,availableModes:modes.filter(mode=>modeOption(mode)),
     floorPlan:includePlan ? data.floorPlan : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
     faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum).slice(0,50),
@@ -511,7 +514,7 @@ function dashboard() {
   const {enabled,start,end}=view.settings
   return {
     connected:view.connected,robot:view.robot,timeZone:view.timezone,enabled,start,end,
-    modes:modes.filter(mode=>view.settings.modeEntity && view.settings[mode+'Option']),
+    modes:view.availableModes,
     rooms:view.rooms.map(({id,name,icon,enabled,mode,occupancy,segmentProblem,rule,lastVacuum,lastMop,progress})=>
       ({id,name,icon,enabled,mode,occupancy,segmentProblem,rule:rule.reason,lastVacuum,lastMop,progress})),
     active:view.active && {id:view.active.id,roomId:view.active.roomId,name:view.active.name,mode:view.active.mode,stopRequested:view.active.stopRequested},
@@ -557,7 +560,7 @@ async function mutate(action,value) {
     case 'settings': {
       if (data.active || data.queue.length) throw new Error('Wait for the queue before changing robot settings')
       const next = readSettings({...value,forceQuiet:data.settings.forceQuiet})
-      if (next.enabled && (!next.vacuum || !next.modeEntity || !modes.some(mode => next[mode+'Option']))) throw new Error('Configure the robot and cleaning mode first')
+      if (next.enabled && (!next.vacuum || !next.modeEntity || !modes.some(mode => next[mode+'Option'] || dreameProfiles(states.get(next.modeEntity)?.attributes?.options)[mode]))) throw new Error('Configure the robot and cleaning mode first')
       if (next.vacuum !== data.settings.vacuum) data.dockedAt = 0
       data.settings = next
       void refreshCatalog()

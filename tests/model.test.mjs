@@ -286,3 +286,14 @@ test('suction discovery only selects an unambiguous control on the vacuum device
   assert.equal(associatedSuctionEntity(entries,'vacuum.robot'),'select.custom_name')
   assert.equal(associatedSuctionEntity([...entries,{entity_id:'select.extra_suction_power',device_id:'robot'}],'vacuum.robot'),'')
 })
+
+test('recognized Dreame presets use Quiet for vacuuming and Low Energy for combined cleaning', async () => {
+  const {dreameProfiles,resolveCleaningProfile}=await import('../smart_cleaning/model.mjs')
+  const options=['Quick','Auto','Deep Clean','Quiet','Low Energy','AutoMop']
+  assert.equal(dreameProfiles(options).autoMop,'AutoMop')
+  assert.deepEqual(resolveCleaningProfile(options,'vacuum','',0),{option:'Quiet',usesQuietProfile:true})
+  assert.deepEqual(resolveCleaningProfile(options,'both','Auto',0),{option:'Low Energy',usesQuietProfile:true})
+  assert.deepEqual(resolveCleaningProfile(options,'both','Auto',null),{option:'Auto',usesQuietProfile:false})
+  assert.deepEqual(resolveCleaningProfile(options,'vacuumThenMop','',0),{option:'Deep Clean',usesQuietProfile:false})
+  assert.deepEqual(resolveCleaningProfile(['Auto','Quiet'],'both','Auto',0),{option:'Auto',usesQuietProfile:false})
+})

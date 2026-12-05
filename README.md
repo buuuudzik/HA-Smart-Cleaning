@@ -51,6 +51,8 @@ Set a room's default mode for automation and optionally override the robot's def
 
 Turn on **Force quiet cleaning** in Overview to use the lowest suction level for new vacuuming tasks at any time. Turn it off to resume the configured room and quiet-hour rules. If the Home Assistant area action is used and no compatible control is detected, pick the robot's suction select in Settings.
 
+If the cleaning mode entity exposes the Dreame profiles **Auto**, **Quiet** and **Deep Clean**, Smart Cleaning also offers the available **Quick**, **Quiet**, **Low Energy** (or **Low Power**) and **AutoMop** profiles. A quiet-suction request selects **Quiet** for vacuum-only tasks and **Low Energy/Low Power** for combined cleaning when available. Sequential cleaning keeps its separate profile.
+
 ## Configuration backup
 
 Under **Settings → Configuration backup**, download a JSON copy of the robot settings and rooms or restore one. Import replaces the configuration, preserves the job history and leaves global automation paused. A room without a segment ID can be imported and edited. Enter its actual Dreame segment ID before running it.

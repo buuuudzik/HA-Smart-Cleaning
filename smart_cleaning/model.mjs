@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 
-export const modes = ['vacuum', 'mop', 'both', 'vacuumThenMop']
+export const modes = ['vacuum', 'mop', 'both', 'vacuumThenMop', 'quick', 'quiet', 'lowEnergy', 'autoMop']
 export const defaults = {
   vacuum:'', modeEntity:'', vacuumOption:'', mopOption:'', bothOption:'', vacuumThenMopOption:'',
   enabled:false, start:'08:00', end:'21:00', cooldown:3, timeout:90,
@@ -29,9 +29,27 @@ export function inWindow(now, zone, start, end) {
 }
 
 export function quietLimit(job,settings,now,zone) {
-  if (job.mode === 'mop' || job.useRobotSuction) return null
+  if (['mop','autoMop'].includes(job.mode) || job.useRobotSuction) return null
   if (settings.forceQuiet) return 0
   return settings.quietEnabled && inWindow(now,zone,settings.quietStart,settings.quietEnd) ? settings.quietSuction : null
+}
+
+export function dreameProfiles(options) {
+  const values = new Map((Array.isArray(options) ? options : [])
+    .filter(option=>typeof option==='string').map(option=>[option.trim().toLowerCase().replace(/[_-]+/g,' '),option]))
+  if (!['auto','quiet','deep clean'].every(key=>values.has(key))) return {}
+  return {vacuum:values.get('quiet'),both:values.get('auto'),vacuumThenMop:values.get('deep clean'),
+    quick:values.get('quick'),quiet:values.get('quiet'),
+    lowEnergy:values.get('low energy') ?? values.get('low power'),autoMop:values.get('automop')}
+}
+
+export function resolveCleaningProfile(options,mode,configured,limit) {
+  const profiles=dreameProfiles(options)
+  const quietOption=limit === 0
+    ? mode==='vacuum' ? profiles.quiet : ['both','quick'].includes(mode) ? profiles.lowEnergy : undefined
+    : undefined
+  const option=quietOption ?? (configured || profiles[mode])
+  return {option, usesQuietProfile:Boolean(option && [profiles.quiet,profiles.lowEnergy].includes(option))}
 }
 
 export function nativeSuctionControl(states, vacuum, configured, level) {
@@ -59,8 +77,8 @@ export function associatedSuctionEntity(registry,vacuum) {
 export function segmentServiceData(job, settings, now, zone) {
   const payload = {entity_id:job.vacuum,segments:[job.segment]}
   if (job.passes != null) payload.repeats = job.passes
-  if (job.mode !== 'vacuum' && job.water != null) payload.water_volume = job.water
-  if (!job.useRobotSuction && job.mode !== 'mop' && job.suction != null) payload.suction_level = job.suction
+  if (!['vacuum','quiet','autoMop'].includes(job.mode) && job.water != null) payload.water_volume = job.water
+  if (!job.useRobotSuction && !['mop','autoMop'].includes(job.mode) && job.suction != null) payload.suction_level = job.suction
   const limit=quietLimit(job,settings,now,zone)
   if (limit != null) payload.suction_level = Math.min(payload.suction_level ?? limit,limit)
   return payload
@@ -233,8 +251,8 @@ export function roomCleaningHistory(history, now, zone) {
     if (job.outcome !== 'completed') continue
     const room=rooms.get(job.roomId) ?? {cleanedToday:0,lastCleaning:0,lastVacuum:0,lastMop:0}
     room.lastCleaning=Math.max(room.lastCleaning,job.finishedAt)
-    if (job.mode !== 'mop') room.lastVacuum=Math.max(room.lastVacuum,job.finishedAt)
-    if (job.mode !== 'vacuum') room.lastMop=Math.max(room.lastMop,job.finishedAt)
+    if (!['mop','autoMop'].includes(job.mode)) room.lastVacuum=Math.max(room.lastVacuum,job.finishedAt)
+    if (!['vacuum','quiet','autoMop'].includes(job.mode)) room.lastMop=Math.max(room.lastMop,job.finishedAt)
     if (now-job.finishedAt <= 26*60*minute && format.format(job.finishedAt) === today) room.cleanedToday++
     rooms.set(job.roomId,room)
   }
