@@ -1,5 +1,5 @@
 name: Smart Cleaning
-version: "0.1.10"
+version: "0.1.11"
 slug: smart_cleaning
 description: Presence-aware room cleaning, Dreame queue and per-room statistics
 url: https://github.com/buuuudzik/HA-Smart-Cleaning
@@ -13,3 +13,6 @@ ingress_port: 8099
 panel_admin: true
 panel_title: Smart Cleaning
 panel_icon: mdi:robot-vacuum
+map:
+  - type: homeassistant_config
+    read_only: false

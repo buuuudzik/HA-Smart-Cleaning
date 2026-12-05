@@ -2,7 +2,7 @@ import http from 'node:http'
 import {setTimeout as wait} from 'node:timers/promises'
 import {randomUUID} from 'node:crypto'
 import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
-import {readFile} from 'node:fs/promises'
+import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
 import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, rule, roomProgress, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
@@ -31,6 +31,20 @@ let timezone, language, connected = false, connectionMessage = ''
 let dispatching = false
 let persistedAt = 0
 let nativeCatalog, catalogRequest, catalogCheckedAt = 0
+
+const cardPath = process.env.SMART_CLEANING_CARDS || '/homeassistant/www/smart-cleaning'
+const cardFile = new URL('web/dashboard-card.js',import.meta.url)
+
+async function installCards() {
+  await mkdir(cardPath,{recursive:true})
+  const destination = join(cardPath,'dashboard-card.js')
+  const temporary = destination+'.'+randomUUID()+'.tmp'
+  await copyFile(cardFile,temporary)
+  await rename(temporary,destination)
+}
+if (process.env.SUPERVISOR_TOKEN) installCards().catch(error=>{
+  console.warn('Smart Cleaning dashboard card installation:',error.message)
+})
 
 function save() {
   writeFileSync(file+'.tmp',JSON.stringify(data),{mode:0o600})
@@ -172,7 +186,7 @@ async function dispatch(job, now) {
       if (!inWindow(Date.now(),timezone,data.settings.start,data.settings.end)) throw new Error('Outside cleaning hours')
     }
     const payload = segmentServiceData(job,data.settings,Date.now(),timezone)
-    if (payload.suction_level !== undefined) {
+    if (payload.suction_level !== undefined && data.settings.quietEnabled && inWindow(Date.now(),timezone,data.settings.quietStart,data.settings.quietEnd)) {
       active.quietSuction = payload.suction_level
       log(data,'Quiet suction requested',job.name)
     }
@@ -258,6 +272,7 @@ function readSettings(value) {
   return {
     vacuum:entity(value.vacuum,'vacuum'),modeEntity:entity(value.modeEntity,'select'),
     vacuumOption:text(value.vacuumOption),mopOption:text(value.mopOption),bothOption:text(value.bothOption),
+    vacuumThenMopOption:text(value.vacuumThenMopOption ?? ''),
     enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
     cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
     quietEnabled:value.quietEnabled === true,quietStart:clock(value.quietStart ?? defaults.quietStart),
@@ -265,6 +280,7 @@ function readSettings(value) {
   }
 }
 function readRoom(value,id) {
+  const optionalNumber = (value,min,max) => value == null || value === '' ? null : bounded(value,min,max)
   const room = {
     id, name:text(value.name), segmentMap:text(value.segmentMap ?? '',180), robotName:text(value.robotName ?? ''),
     segment:value.segment === null || value.segment === '' ? null : bounded(value.segment,1,255),
@@ -272,6 +288,7 @@ function readRoom(value,id) {
       .map(id => entity(id,id.startsWith('switch.') ? 'switch' : 'binary_sensor')).join(', '),
     door:entity(value.door ?? '','binary_sensor'),
     enabled:value.enabled === true, mode:value.mode, priority:bounded(value.priority,0,100),
+    passes:optionalNumber(value.passes,1,3),suction:optionalNumber(value.suction,0,3),water:optionalNumber(value.water,1,3),
     ignoreShortPresence:value.ignoreShortPresence === true,
     shortPresenceSeconds:bounded(value.shortPresenceSeconds ?? roomDefaults.shortPresenceSeconds,1,3600),
     activity:bounded(value.activity,0,1440),vacant:bounded(value.vacant,0,1440),interval:bounded(value.interval,1,720),
@@ -370,7 +387,10 @@ function currentMap() {
 }
 function roomRule(room, map, now) {
   const reason = segmentProblem(room,map)
-  return reason ? {reason} : connected ? rule(data,room,states,now,timezone) : {reason:'Offline'}
+  if (reason) return {reason}
+  if (!connected) return {reason:'Offline'}
+  const result=rule(data,room,states,now,timezone)
+  return result.score !== undefined && !modeOption(room.mode) ? {reason:'Configure the selected cleaning mode in Settings'} : result
 }
 
 function summary(includePlan) {
@@ -396,8 +416,31 @@ function summary(includePlan) {
   }
 }
 
+function dashboard() {
+  const view=summary(false)
+  const {enabled,start,end}=view.settings
+  return {
+    connected:view.connected,robot:view.robot,timeZone:view.timezone,enabled,start,end,
+    modes:modes.filter(mode=>view.settings.modeEntity && view.settings[mode+'Option']),
+    rooms:view.rooms.map(({id,name,enabled,mode,occupancy,segmentProblem,rule,lastVacuum,lastMop,progress})=>
+      ({id,name,enabled,mode,occupancy,segmentProblem,rule:rule.reason,lastVacuum,lastMop,progress})),
+    active:view.active && {id:view.active.id,roomId:view.active.roomId,name:view.active.name,mode:view.active.mode,stopRequested:view.active.stopRequested},
+    queue:view.queue.map(({id,roomId,name,mode})=>({id,roomId,name,mode})),
+    finish:view.route.finish,
+  }
+}
+
 async function mutate(action,value) {
   switch (action) {
+    case 'install-cards': await installCards(); return
+    case 'room-toggle': {
+      const room=data.rooms.find(room=>room.id===value.id)
+      if (!room) throw new Error('Room not found')
+      if (value.enabled===true && !room.sensors) throw new Error('Add presence sensors before enabling room automation')
+      room.enabled=value.enabled===true
+      log(data,'Room saved',room.name)
+      break
+    }
     case 'floor-plan': {
       const plan=readFloorPlan(value)
       if (plan.shapes.some(shape=>!data.rooms.some(room=>room.id===shape.roomId))) throw new Error('Room not found')
@@ -406,8 +449,8 @@ async function mutate(action,value) {
     }
     case 'restore': restoreConfiguration(value); break;
     case 'schedule': {
-      const start = clock(value.start), end = clock(value.end)
-      const enabled = value.enabled === true
+      const start = clock(value.start ?? data.settings.start), end = clock(value.end ?? data.settings.end)
+      const enabled = value.enabled === undefined ? data.settings.enabled : value.enabled === true
       if (enabled && (!data.settings.vacuum || !data.settings.modeEntity || !modes.some(mode => modeOption(mode)))) throw new Error('Configure the robot and cleaning mode first')
       Object.assign(data.settings,{start,end,enabled})
       log(data,'Settings saved')
@@ -504,8 +547,8 @@ async function mutate(action,value) {
   save()
 }
 
-const assets = new Map([['','index.html'],['index.html','index.html'],['app.js','app.js'],['locale.js','locale.js'],['plan.js','plan.js'],['style.css','style.css']])
-const mime = {'index.html':'text/html','app.js':'text/javascript','locale.js':'text/javascript','plan.js':'text/javascript','style.css':'text/css'}
+const assets = new Map([['','index.html'],['index.html','index.html'],['app.js','app.js'],['locale.js','locale.js'],['plan.js','plan.js'],['dashboard-card.js','dashboard-card.js'],['style.css','style.css']])
+const mime = {'index.html':'text/html','app.js':'text/javascript','locale.js':'text/javascript','plan.js':'text/javascript','dashboard-card.js':'text/javascript','style.css':'text/css'}
 function json(res,value,status=200) {
   res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'})
   res.end(JSON.stringify(value))
@@ -518,6 +561,7 @@ http.createServer(async (req,res) => {
       res.setHeader('Content-Disposition','attachment; filename="smart-cleaning-config.json"')
       return json(res,configurationBackup())
     }
+    if (req.method === 'GET' && path === 'api/dashboard') return json(res,dashboard())
     if (req.method === 'GET' && path === 'api/status') return json(res,summary(req.url.endsWith('?plan=1')))
     if (req.method === 'POST' && path === 'api/action' && /^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
       const {action,value} = await body(req)

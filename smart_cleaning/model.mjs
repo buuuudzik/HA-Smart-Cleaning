@@ -1,13 +1,14 @@
 import {randomUUID} from 'node:crypto'
 
-export const modes = ['vacuum', 'mop', 'both']
+export const modes = ['vacuum', 'mop', 'both', 'vacuumThenMop']
 export const defaults = {
-  vacuum:'', modeEntity:'', vacuumOption:'', mopOption:'', bothOption:'',
+  vacuum:'', modeEntity:'', vacuumOption:'', mopOption:'', bothOption:'', vacuumThenMopOption:'',
   enabled:false, start:'08:00', end:'21:00', cooldown:3, timeout:90,
   quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
 }
 export const roomDefaults = {
   name:'', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
+  passes:null, suction:null, water:null,
   activity:15, vacant:10, interval:24, ignoreShortPresence:false, shortPresenceSeconds:60,
 }
 export const minute = 60_000
@@ -29,8 +30,11 @@ export function inWindow(now, zone, start, end) {
 
 export function segmentServiceData(job, settings, now, zone) {
   const payload = {entity_id:job.vacuum,segments:[job.segment]}
+  if (job.passes != null) payload.repeats = job.passes
+  if (job.mode !== 'vacuum' && job.water != null) payload.water_volume = job.water
+  if (job.mode !== 'mop' && job.suction != null) payload.suction_level = job.suction
   if (settings.quietEnabled && job.mode !== 'mop' && inWindow(now,zone,settings.quietStart,settings.quietEnd)) {
-    payload.suction_level = settings.quietSuction
+    payload.suction_level = Math.min(payload.suction_level ?? settings.quietSuction,settings.quietSuction)
   }
   return payload
 }
@@ -104,7 +108,7 @@ export function observe(data, states, now) {
 }
 
 export function makeJob(room, mode, source, vacuum, now) {
-  return {id:randomUUID(),roomId:room.id,name:room.name,segment:room.segment,segmentMap:room.segmentMap ?? '',mode,source,vacuum,queuedAt:now}
+  return {id:randomUUID(),roomId:room.id,name:room.name,segment:room.segment,segmentMap:room.segmentMap ?? '',passes:room.passes,suction:room.suction,water:room.water,mode,source,vacuum,queuedAt:now}
 }
 
 export function log(data, message, detail = '', level = 'info', now = Date.now()) {

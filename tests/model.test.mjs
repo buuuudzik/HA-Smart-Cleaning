@@ -192,3 +192,16 @@ test('short presence counts in both rooms but blocks only where the filter is of
   assert.equal(data.activity.hall.ms,119_000)
   assert.equal(data.activity.hall.vacantAt,4*minute)
 })
+
+test('room cleaning overrides follow the queued mode and quiet hours cap suction', async () => {
+  const {segmentServiceData,modes} = await import('../smart_cleaning/model.mjs')
+  assert.ok(modes.includes('vacuumThenMop'))
+  const room={id:'hall',name:'Hall',segment:2,passes:3,suction:2,water:1}
+  const job=makeJob(room,'vacuumThenMop','auto','vacuum.robot',minute)
+  const base={entity_id:'vacuum.robot',segments:[2],repeats:3}
+  assert.deepEqual(segmentServiceData(job,{},minute,'UTC'),{...base,suction_level:2,water_volume:1})
+  assert.deepEqual(segmentServiceData({...job,mode:'vacuum'},{},minute,'UTC'),{...base,suction_level:2})
+  assert.deepEqual(segmentServiceData({...job,mode:'mop'},{},minute,'UTC'),{...base,water_volume:1})
+  assert.deepEqual(segmentServiceData(job,{quietEnabled:true,quietStart:'00:00',quietEnd:'00:00',quietSuction:0},minute,'UTC'),
+    {...base,suction_level:0,water_volume:1})
+})

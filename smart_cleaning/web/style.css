@@ -83,3 +83,12 @@ li {padding:.3rem}
 .sensor-row strong,.sensor-row small {display:block;overflow-wrap:anywhere}
 .sensor-remove {justify-content:center;min-width:2.1rem;min-height:2.1rem;padding:0;font-size:1.2rem}
 .sensor-picker {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.55rem}
+.widget-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:.8rem}
+.widget-grid section {min-width:0}
+.widget-grid textarea {display:block;width:100%;margin-block:.65rem .45rem;padding:.65rem;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;resize:vertical}
+.widget-grid smart-cleaning-card,.widget-grid smart-cleaning-room-card {display:block;margin-top:1rem;border:1px solid var(--line);border-radius:10px}
+#widget-resource {max-width:100%}
+.robot-state {display:inline-flex;align-items:center;gap:.45rem}
+.robot-state.in-motion svg {animation:robot-roll 2.2s ease-in-out infinite}
+@keyframes robot-roll {0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg)}}
+@media (prefers-reduced-motion:reduce) {.robot-state.in-motion svg{animation:none}}

@@ -1,3 +1,4 @@
+import './dashboard-card.js'
 import {mountPlan,resetPlan} from './plan.js'
 import {frontendLanguage,supported,translate} from './locale.js'
 
@@ -17,15 +18,15 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g,char => ({'&':'&a
 const node = id => document.getElementById(id)
 const tabs = [
   ['overview','Overview','robot'],['rooms','Rooms','rooms'],['floor','Floor plan','rooms'],['queue','Queue','list'],
-  ['history','History & logs','clock'],['settings','Settings','settings'],['guide','Guide','help'],
+  ['history','History & logs','clock'],['widgets','Dashboard cards','rooms'],['settings','Settings','settings'],['guide','Guide','help'],
 ]
-const modes = ['vacuum','mop','both']
+const modes = ['vacuum','mop','both','vacuumThenMop']
 const results = ['completed','partial','unverified','failed']
 const chosen = new Set()
 let current = 'overview', sub = 'History', mode = 'vacuum', roomFilter = '', resultFilter = '', logFilter = ''
 let model, edit, online = false, language = 'en', refreshRunning = false, sending = false
 let preference = localStorage.getItem('smart-cleaning-language') || 'auto'
-let messageTimer
+let messageTimer, widgetRoom
 const t = key => escape(translate(key,language))
 const date = value => value ? escape(new Intl.DateTimeFormat(language,{dateStyle:'short',timeStyle:'short',timeZone:model?.timezone}).format(value)) : '—'
 const duration = value => value > 0 ? new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(value/60000)+' min' : '—'
@@ -128,13 +129,13 @@ function roomCard(room,pick) {
 }
 function overview() {
   const metric = (label,value) => `<div class="metric"><span class="muted">${t(label)}</span><strong>${value}</strong></div>`
-  return `<div class="metrics">${metric('Robot',model.robot ? t(model.robot) : '—')}${metric('Automation',t(model.settings.enabled?'On':'Off'))}${metric('Pending',model.queue.length)}</div>
+  return `<div class="metrics">${metric('Robot',`<span class="robot-state ${model.robot==='cleaning' || model.robot==='returning'?'in-motion':''}">${icon('robot')}${model.robot ? t(model.robot) : '—'}</span>`)}${metric('Automation',t(model.settings.enabled?'On':'Off'))}${metric('Pending',model.queue.length)}</div>
   ${setup()}
   ${schedule()}
   ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
   <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
-  <div class="actions">${field('Cleaning mode',select('mode',modes,mode))}${action('Add to queue','id="enqueue" class="primary"'+(chosen.size?'':' disabled'),'plus')}</div></section>` :
+  <div class="actions">${field('Cleaning mode',select('mode',modes.filter(key=>key!=='vacuumThenMop' || model.settings.vacuumThenMopOption),mode))}${action('Add to queue','id="enqueue" class="primary"'+(chosen.size?'':' disabled'),'plus')}</div></section>` :
   `<p>${t('Add a room to get started.')}</p>${action('Add room','data-tab="rooms"','plus')}`}`
 }
 
@@ -184,6 +185,9 @@ function changeSensors(id,remove=false) {
 
 function roomEditor() {
   const room = edit
+  const level = (key,values) => `<select name="${key}">${option('',t('Use robot default'),String(room[key] ?? ''))}
+    ${values.map(([value,label])=>option(String(value),t(label),String(room[key]))).join('')}</select>`
+  const roomModes=modes.filter(key=>key!=='vacuumThenMop' || model.settings.vacuumThenMopOption || key===room.mode)
   const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
   const explain = (id,label,control,help,full=false) =>
     `<div class="room-field ${full?'full':''}">${field(label,control.replace(/^<(input|select) /,`<$1 aria-describedby="room-help-${id}" `))}
@@ -213,7 +217,10 @@ function roomEditor() {
     <div class="room-field">${checkbox('ignoreShortPresence',room.ignoreShortPresence,'Allow cleaning during short presence').replace('<input ','<input aria-describedby="room-help-short-presence" ')}
     <small id="room-help-short-presence">${t('Short presence help')}</small></div>
     ${explain('threshold','Minimum presence signal (sec)',input('shortPresenceSeconds',room.shortPresenceSeconds ?? model.roomDefaults.shortPresenceSeconds,'number','required min="1" max="3600"'),'Presence threshold help')}
-    ${explain('mode','Cleaning mode',select('mode',modes,room.mode),'Room mode help')}
+    ${explain('mode','Cleaning mode',select('mode',roomModes,room.mode),'Room mode help')}
+    ${explain('passes','Cleaning passes',level('passes',[[1,'1'],[2,'2'],[3,'3']]),'Cleaning passes help')}
+    ${explain('suction','Room suction',level('suction',[[0,'Quiet'],[1,'Standard'],[2,'Strong'],[3,'Turbo']]),'Room suction help')}
+    ${explain('water','Mop water level',level('water',[[1,'Low'],[2,'Medium'],[3,'High']]),'Mop water help')}
     ${explain('priority','Priority',number('priority',0,100),'Room priority help')}
     ${explain('activity','Occupied time before cleaning (min)',number('activity',0,1440),'Room activity help')}
     ${explain('vacancy','Vacancy before cleaning (min)',number('vacant',0,1440),'Room vacancy help')}
@@ -288,6 +295,7 @@ function settings() {
     ${field('Vacuum option',input('vacuumOption',s.vacuumOption,'text','list="mode-options"'))}
     ${field('Mop option',input('mopOption',s.mopOption,'text','list="mode-options"'))}
     ${field('Combined option',input('bothOption',s.bothOption,'text','list="mode-options"'))}
+    ${field('Sequential option',input('vacuumThenMopOption',s.vacuumThenMopOption,'text','list="mode-options"'))}
     ${field('Start time',input('start',s.start,'time','required'))}
     ${field('End time',input('end',s.end,'time','required'))}
     ${field('Dock cooldown (min)',input('cooldown',s.cooldown,'number','required min="0" max="60"'))}
@@ -312,6 +320,39 @@ function settings() {
     <section class="panel"><h2>${t('About Smart Cleaning')} <span class="tag">v${escape(model.version)}</span></h2>
     <p>${t('Schedules Dreame room cleaning from presence and tracks the results.')}</p>
     <a class="button coffee" href="https://buymeacoffee.com/buuuudzik" target="_blank" rel="noopener noreferrer">${icon('coffee')} Buy me a coffee</a></section>`
+}
+
+function widgets() {
+  const resource='/local/smart-cleaning/dashboard-card.js?v='+model.version
+  const room=model.rooms.find(room=>room.id===widgetRoom) ?? model.rooms[0]
+  const yamlSystem='type: custom:smart-cleaning-card'
+  const yamlRoom='type: custom:smart-cleaning-room-card\nroom_id: '+JSON.stringify(room?.id ?? 'your-room-id')
+  const config=(id,code)=>`<textarea readonly rows="3" id="${id}" aria-label="${t('Card configuration')}">${escape(code)}</textarea>
+    ${action('Copy YAML',`data-copy="${id}"`)}`
+  return `<section class="panel">
+    <h2>${t('Install the dashboard resource')}</h2>
+    <p>${t('Add the module below in Home Assistant under Settings → Dashboards → Resources. Then add a Manual card and paste its YAML.')}</p>
+    <div class="actions"><input id="widget-resource" readonly size="48" aria-label="${t('Dashboard resource URL')}" value="${escape(resource)}">
+    ${action('Copy resource URL','data-copy="widget-resource"')}${action('Reinstall card file','id="install-cards"')}</div>
+    </section>
+    <p class="muted">${t('The demos use sample data. Their controls do not send commands to your robot.')}</p>
+    <div class="widget-grid"><section class="panel"><h2>${t('System card')}</h2>
+    ${config('widget-system-yaml',yamlSystem)}<smart-cleaning-card id="widget-demo-system"></smart-cleaning-card></section>
+    <section class="panel"><h2>${t('Room card')}</h2>
+    ${model.rooms.length?field('Room',`<select id="widget-room">${model.rooms.map(item=>option(item.id,escape(item.name),room?.id)).join('')}</select>`):`<p>${t('Add a room to copy a ready-to-use room card.')}</p>`}
+    ${config('widget-room-yaml',yamlRoom)}<smart-cleaning-room-card id="widget-demo-room"></smart-cleaning-room-card></section></div>`
+}
+async function copyWidget(id) {
+  const source=node(id)
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+    await navigator.clipboard.writeText(source.value)
+  } catch {
+    source.focus()
+    source.select()
+    if (!document.execCommand('copy')) return notify('Copy the selected text manually')
+  }
+  notify('Copied')
 }
 
 function guide() {
@@ -344,8 +385,13 @@ function floor() {
 function render() {
   header()
   if (!model) return
-  const screens = {overview,rooms,floor,queue,history,settings,guide}
+  const screens = {overview,rooms,floor,queue,history,widgets,settings,guide}
   node('view').innerHTML = `<h1>${t(tabs.find(([key]) => key===current)[1])}</h1>`+screens[current]()
+  if (current==='widgets') {
+    const labels={kitchen:translate('Demo kitchen',language),living:translate('Demo living room',language)}
+    node('widget-demo-system').setConfig({demo:true,language,labels})
+    node('widget-demo-room').setConfig({demo:true,language,labels,room_id:'demo-living'})
+  }
   if (current==='floor') mountPlan({model,node,t,escape,option,send,date,duration,notify})
 }
 
@@ -363,7 +409,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = edit || node('floor-plan')?.dataset.loading || node('schedule-form')?.dataset.dirty || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const editing = current==='widgets' || edit || node('floor-plan')?.dataset.loading || node('schedule-form')?.dataset.dirty || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   const roomForm=node('room-form')
   if (roomForm && model?.map && JSON.stringify(previous?.map) !== JSON.stringify(model.map)) {
     const {segment,segmentMap,selectMap}=roomForm.elements
@@ -405,6 +451,8 @@ document.addEventListener('click',event => {
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
+  else if (button.dataset.copy) void copyWidget(button.dataset.copy)
+  else if (button.id==='install-cards') void send('install-cards',{})
   else if (button.dataset.removeSensor) changeSensors(button.dataset.removeSensor,true)
   else if (button.id==='sensor-add') changeSensors(node('sensor-pick').value.trim())
   else if (button.id==='suggest-modes') suggestModes()
@@ -421,6 +469,10 @@ document.addEventListener('change',({target}) => {
     if (target.checked) chosen.add(room)
     else chosen.delete(room)
     node('enqueue').disabled = chosen.size===0
+  } else if (target.id==='widget-room') {
+    widgetRoom=target.value
+    const code=node('widget-room-yaml')
+    code.value='type: custom:smart-cleaning-room-card\nroom_id: '+JSON.stringify(widgetRoom)
   } else if (target.id==='segment-pick' && target.value) {
     const form=node('room-form')
     form.elements.segment.value=target.value
@@ -455,7 +507,7 @@ function suggestModes() {
   if (!entity?.options?.length) return notify('Choose the Dreame cleaning mode entity first')
   modeEntity.value=entity.id
   modeEntity.dispatchEvent(new Event('input',{bubbles:true}))
-  const accepted={vacuum:['sweeping','vacuum','vacuuming'],mop:['mopping','mop'],both:['sweeping_and_mopping','vacuum_and_mop','vacuuming_and_mopping']}
+  const accepted={vacuum:['sweeping','vacuum','vacuuming'],mop:['mopping','mop'],both:['sweeping_and_mopping','vacuum_and_mop','vacuuming_and_mopping'],vacuumThenMop:['mopping_after_sweeping','mop_after_vacuum','vacuum_then_mop','sweeping_then_mopping']}
   for (const [mode,aliases] of Object.entries(accepted)) {
     const field=form.elements[mode+'Option']
     if (field.value && entity.options.includes(field.value)) continue

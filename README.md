@@ -37,6 +37,16 @@ In **History & logs → Robot faults**, see water issues, full tanks and bins, a
 
 In **Settings → Quiet hours**, enable lower suction and set the start and end times. The schedule uses the Home Assistant time zone and can span midnight. Equal times apply all day. Choose **Quiet** or **Standard**. The setting applies to new manual and automatic tasks that include vacuuming, based on their actual start time.
 
+## Dashboard cards
+
+Open **Smart Cleaning → Dashboard cards** for interactive demos and copyable card configurations. In Home Assistant, add the displayed resource URL as a **JavaScript module** under **Settings → Dashboards → Resources**. Then add a **Manual** card and paste the YAML from Smart Cleaning. If Resources is hidden, enable Advanced Mode in your Home Assistant profile. The cards use Home Assistant app ingress and require administrator access.
+
+The system card shows the robot, schedule, active task, queue and estimated finish, with controls for automation and scheduled hours. The room card shows occupancy, readiness and cleaning history with one-tap **Vacuum** and **Vacuum and mop** actions. Select a room before copying the room-card YAML. Demos simulate the actions locally.
+
+## Room cleaning details
+
+Set a room's default mode for automation and optionally override the robot's default pass count, suction level and water level. Quiet hours can cap the room's suction. For **Vacuum, then mop**, map the corresponding native option in **Settings** if it is offered by the Dreame cleaning-mode entity. Water and pass settings depend on what the robot's segment-cleaning integration supports.
+
 ## Configuration backup
 
 Under **Settings → Configuration backup**, download a JSON copy of the robot settings and rooms or restore one. Import replaces the configuration, preserves the job history and leaves global automation paused. A room without a segment ID can be imported and edited. Enter its actual Dreame segment ID before running it.
