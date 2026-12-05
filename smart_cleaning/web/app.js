@@ -88,6 +88,15 @@ function jobProgress(job) {
   if (job.average && elapsed < job.average) return meter('Estimated time remaining',elapsed,job.average,true)
   return `<p>${t('Duration')} · ${duration(elapsed)}</p>`
 }
+function setup() {
+  const missing = model.rooms.some(room => room.segment === null)
+  const settings = model.settings
+  const needsMode = !settings.vacuum || !settings.modeEntity || !modes.some(key => settings[key+'Option'])
+  if (!missing && !needsMode) return ''
+  return `<section class="panel"><h2>${t('Finish Dreame setup')}</h2>
+  ${needsMode ? `<p>${t('Choose the Dreame cleaning mode entity and map at least one mode.')}</p>${action('Configure robot','data-tab="settings"','settings')}` : ''}
+  ${missing ? `<p>${t('Imported rooms need a segment from the Dreame map.')}</p>${action('Assign room segments','data-tab="rooms"','rooms')}` : ''}</section>`
+}
 function schedule() {
   const {enabled,start,end} = model.settings
   return `<form class="panel" id="schedule-form"><h2>${icon('clock')} ${t('Automation schedule')}</h2>
@@ -103,6 +112,7 @@ function roomCard(room,pick) {
     ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segment===null?'disabled':''} ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
     <span class="tag">${t(room.occupancy)}</span></div>
     <p class="muted">${t(room.rule.reason)}</p>
+    ${pick && room.segment===null ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
     <small>${[escape(room.robotName), room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment].filter(Boolean).join(' · ')}</small>
     <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>
       meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed)).join('')}</div>
@@ -114,6 +124,7 @@ function roomCard(room,pick) {
 function overview() {
   const metric = (label,value) => `<div class="metric"><span class="muted">${t(label)}</span><strong>${value}</strong></div>`
   return `<div class="metrics">${metric('Robot',model.robot ? t(model.robot) : '—')}${metric('Automation',t(model.settings.enabled?'On':'Off'))}${metric('Pending',model.queue.length)}</div>
+  ${setup()}
   ${schedule()}
   ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
@@ -129,6 +140,8 @@ function roomEditor() {
     ${field('Room display name',input('name',room.name,'text','required maxlength="120"'))}
     ${field('Name on Dreame map (optional)',input('robotName',room.robotName,'text','maxlength="120"'))}
     <p class="muted full">${t('Dreame uses the segment ID to choose the room.')}</p>
+    ${model.segments.length ? field('Room on the Dreame map',`<select id="segment-pick">${option('',t('Choose a map room'),String(room.segment ?? ''))}
+    ${model.segments.map(item => option(String(item.id),escape((item.name || '')+' #'+item.id),String(room.segment))).join('')}</select>`) : ''}
     ${field('Map segment ID',input('segment',room.segment,'number','min="1" max="255"'))}
     ${field('Door contact',input('door',room.door,'text','list="door-options"'))}
     <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
@@ -203,7 +216,8 @@ function settings() {
     ${field('Dock cooldown (min)',input('cooldown',s.cooldown,'number','required min="0" max="60"'))}
     ${field('Monitoring timeout (min)',input('timeout',s.timeout,'number','required min="5" max="240"'))}
     ${checkbox('enabled',s.enabled,'Automatic cleaning')}
-    </div><button class="primary">${icon('check')}${t('Save')}</button></form>
+    </div><div class="actions"><button class="primary">${icon('check')}${t('Save')}</button>
+    ${action('Suggest Dreame modes','id="suggest-modes"','robot')}</div></form>
     <section class="panel"><div class="fields">${field('Language',`<select id="language">${option('auto',t('Match Home Assistant'),preference)}${option('en','English',preference)}${option('pl','Polski',preference)}${option('de','Deutsch',preference)}</select>`)}</div></section>
     <section class="panel"><h2>${t('Configuration backup')}</h2>
     <p>${t('Restore replaces rooms and settings and pauses automation. History is kept.')}</p>
@@ -275,11 +289,15 @@ document.addEventListener('click',event => {
     render()
   }
   else if (button.id==='close-edit') {edit=null;render()}
-  else if (id) {edit=model.rooms.find(room => room.id===id);render()}
+  else if (id) {current='rooms';edit=model.rooms.find(room => room.id===id);render()}
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
-  else if (button.id==='enqueue') void send('queue',{ids:[...chosen],mode},()=>chosen.clear())
+  else if (button.id==='suggest-modes') suggestModes()
+  else if (button.id==='enqueue') {
+    if (!model.settings.modeEntity || !model.settings[mode+'Option']) return notify('Configure the selected cleaning mode in Settings')
+    void send('queue',{ids:[...chosen],mode},()=>chosen.clear())
+  }
 })
 
 document.addEventListener('change',({target}) => {
@@ -288,6 +306,10 @@ document.addEventListener('change',({target}) => {
     if (target.checked) chosen.add(room)
     else chosen.delete(room)
     node('enqueue').disabled = chosen.size===0
+  } else if (target.id==='segment-pick' && target.value) {
+    const form=node('room-form')
+    form.elements.segment.value=target.value
+    form.elements.robotName.value=model.segments.find(item => item.id===Number(target.value))?.name ?? ''
   } else if (target.id==='language') {
     if (node('settings-form').dataset.dirty && !confirm(translate('Discard unsaved settings?',language))) {target.value=preference;return}
     preference=target.value
@@ -304,6 +326,25 @@ document.addEventListener('change',({target}) => {
     target.value=''
   }
 })
+
+function suggestModes() {
+  const form=node('settings-form')
+  const {vacuum,modeEntity}=form.elements
+  const id=vacuum.value.split('.')[1]
+  const exact=model.entities.find(item => item.id===`select.${id}_cleaning_mode`)
+  const selected=model.entities.find(item => item.id===modeEntity.value)
+  const entity=selected || exact
+  if (!entity?.options?.length) return notify('Choose the Dreame cleaning mode entity first')
+  modeEntity.value=entity.id
+  modeEntity.dispatchEvent(new Event('input',{bubbles:true}))
+  const accepted={vacuum:['sweeping','vacuum','vacuuming'],mop:['mopping','mop'],both:['sweeping_and_mopping','vacuum_and_mop','vacuuming_and_mopping']}
+  for (const [mode,aliases] of Object.entries(accepted)) {
+    const field=form.elements[mode+'Option']
+    if (field.value && entity.options.includes(field.value)) continue
+    field.value=entity.options.find(option => aliases.includes(option.toLowerCase().replace(/\s+/g,'_'))) ?? ''
+  }
+  notify('Review the suggested modes and save')
+}
 
 document.addEventListener('input',({target}) => {
   if (target.form?.id === 'schedule-form') target.form.dataset.dirty='true'
@@ -331,7 +372,13 @@ document.addEventListener('submit',async event => {
   const value=Object.fromEntries(new FormData(form))
   value.enabled=form.elements.enabled.checked
   if (form.id==='room-form') void send('room',{...value,id:edit.id},()=>{edit=null})
-  else void send(form.id==='schedule-form'?'schedule':'settings',value)
+  else if (form.id==='schedule-form') {
+    if (value.enabled && (!model.settings.vacuum || !model.settings.modeEntity || !modes.some(key=>model.settings[key+'Option']))) {
+      notify('Configure the robot and cleaning mode first')
+      return
+    }
+    void send('schedule',value)
+  } else void send('settings',value)
 })
 
 header()

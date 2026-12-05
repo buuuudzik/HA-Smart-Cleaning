@@ -285,11 +285,19 @@ async function body(req) {
   return JSON.parse(raw)
 }
 
+function mapSegments(vacuum) {
+  const {rooms,selected_map:map} = states.get(vacuum)?.attributes ?? {}
+  const entries = Array.isArray(rooms) ? rooms : rooms?.[map] ?? (Object.keys(rooms ?? {}).length === 1 ? Object.values(rooms)[0] : [])
+  if (!Array.isArray(entries)) return []
+  return entries.filter(room => Number.isInteger(Number(room?.id)) && Number(room.id) >= 1 && Number(room.id) <= 255)
+    .map(room => ({id:Number(room.id),name:typeof room.name === 'string' ? room.name : ''}))
+}
+
 function summary() {
   const now = Date.now()
   const stats = statistics(data.history)
   const average = data.active && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
-  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,
+  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,segments:mapSegments(data.settings.vacuum),
     robot:states.get(data.settings.vacuum)?.state,queue:data.queue,active:data.active && {...data.active,average},
     rooms:data.rooms.map(room => ({...room,
       occupancy:presence(room,states),
@@ -310,7 +318,7 @@ async function mutate(action,value) {
     case 'schedule': {
       const start = clock(value.start), end = clock(value.end)
       const enabled = value.enabled === true
-      if (enabled && (!data.settings.vacuum || !data.settings.modeEntity)) throw new Error('Configure the robot and cleaning mode first')
+      if (enabled && (!data.settings.vacuum || !data.settings.modeEntity || !modes.some(mode => modeOption(mode)))) throw new Error('Configure the robot and cleaning mode first')
       Object.assign(data.settings,{start,end,enabled})
       log(data,'Settings saved')
       break
@@ -318,7 +326,7 @@ async function mutate(action,value) {
     case 'settings': {
       if (data.active || data.queue.length) throw new Error('Wait for the queue before changing robot settings')
       const next = readSettings(value)
-      if (next.enabled && (!next.vacuum || !next.modeEntity)) throw new Error('Configure the robot and cleaning mode first')
+      if (next.enabled && (!next.vacuum || !next.modeEntity || !modes.some(mode => next[mode+'Option']))) throw new Error('Configure the robot and cleaning mode first')
       if (next.vacuum !== data.settings.vacuum) data.dockedAt = 0
       data.settings = next
       log(data,'Settings saved')
@@ -345,8 +353,9 @@ async function mutate(action,value) {
       break
     }
     case 'queue': {
-      if (!data.settings.vacuum || !data.settings.modeEntity || !modes.includes(value.mode) || !modeOption(value.mode) ||
-          !Array.isArray(value.ids) || !value.ids.length) throw new Error('Select rooms and configure the requested cleaning mode')
+      if (!data.settings.vacuum || !data.settings.modeEntity) throw new Error('Configure the robot and cleaning mode first')
+      if (!modes.includes(value.mode) || !modeOption(value.mode)) throw new Error('Configure the selected cleaning mode in Settings')
+      if (!Array.isArray(value.ids) || !value.ids.length) throw new Error('Select rooms to clean')
       const rooms = [...new Set(value.ids)].map(id => data.rooms.find(room => room.id === id))
       if (rooms.some(room => room?.segment === null)) throw new Error('Set a Dreame segment ID for each selected room')
       if (rooms.some(room => !room)) throw new Error('Room not found')
