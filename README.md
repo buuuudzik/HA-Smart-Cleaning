@@ -21,6 +21,16 @@ The room display name is freely editable. You can also save the name shown on th
 
 In **Overview**, set the automation switch and time window. Room progress bars show the remaining occupied time, vacancy wait and minimum interval between attempts. For a running job, the estimated time remaining uses the average of confirmed runs for that room and cleaning mode when there is enough data for an estimate.
 
+## Dreame segments and floor plan
+
+In the room editor, select a room from the active Dreame map. If the integration exposes no map list, the numeric segment field is available. If a previously selected segment disappears or the robot switches maps, Smart Cleaning flags the assignment and blocks new tasks for it until corrected. The app verifies the segment again before sending a cleaning command.
+
+In **Floor plan**, upload or paste a background photo, select a room, mark its corners and close its outline. Save the plan when you finish. The plan is included in configuration backups and is separate from the robot's navigation map. Numbered arrows show the order of assigned jobs and currently eligible automatic candidates. Estimated finish times use the room and mode's confirmed historical average and include the configured dock wait between rooms. Automatic candidates and estimates can change as conditions change.
+
+## Robot faults
+
+In **History & logs → Robot faults**, see water issues, full tanks and bins, and other events the Dreame integration reports. For each type, Smart Cleaning shows the count, the last occurrence, and average elapsed time and completed room jobs between occurrences. The averages appear after two observations. Collection starts when the app is running and connected.
+
 ## Quiet hours
 
 In **Settings → Quiet hours**, enable lower suction and set the start and end times. The schedule uses the Home Assistant time zone and can span midnight. Equal times apply all day. Choose **Quiet** or **Standard**. The setting applies to new manual and automatic tasks that include vacuuming, based on their actual start time.

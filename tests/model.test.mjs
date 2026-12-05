@@ -106,3 +106,45 @@ test('quiet hours set suction only on new tasks that include vacuuming and can c
   assert.deepEqual(segmentServiceData(job,settings,day,'Europe/Warsaw'),base)
   assert.deepEqual(segmentServiceData(job,{...settings,quietEnabled:false},night,'Europe/Warsaw'),base)
 })
+
+test('Dreame catalog detects deleted segments and distinguishes another map and missing data', async () => {
+  const {dreameMap,segmentProblem} = await import('../smart_cleaning/model.mjs')
+  const entity = {state:'docked',attributes:{selected_map:'Floor',selected_map_id:7,rooms:{Floor:[{id:2,name:'Kitchen'}],Upstairs:[{id:2,name:'Office'}]}}}
+  const map=dreameMap(entity)
+  assert.deepEqual(map.segments,[{id:2,name:'Kitchen'}])
+  const room={segment:2,segmentMap:'id:7'}
+  assert.equal(segmentProblem(room,map),'')
+  assert.match(segmentProblem(room,dreameMap({...entity,attributes:{...entity.attributes,selected_map_id:8,selected_map:'Upstairs'}})),/current Dreame map/)
+  assert.match(segmentProblem(room,dreameMap({...entity,attributes:{...entity.attributes,rooms:{Floor:[]}}})),/missing/)
+  assert.match(segmentProblem(room,dreameMap({state:'unavailable',attributes:entity.attributes})),/Waiting/)
+  assert.equal(segmentProblem({segment:2},dreameMap(undefined)),'')
+})
+
+test('route estimates follow the manual queue and include inter-room dock cooldown', async () => {
+  const {estimateRoute} = await import('../smart_cleaning/model.mjs')
+  const data = blank()
+  data.rooms=[{id:'one',segment:1},{id:'two',segment:2}]
+  data.queue=data.rooms.map((room,index)=>makeJob({...room,name:room.id},'vacuum','manual','vacuum.robot',minute+index))
+  const stats=data.rooms.map(room=>({roomId:room.id,mode:'vacuum',average:10*minute}))
+  const route=estimateRoute(data,stats,{known:false},minute,'UTC',true,true,0,new Map())
+  assert.deepEqual(route.visits.map(item=>item.roomId),['one','two'])
+  assert.equal(route.finish,24*minute)
+  assert.equal(estimateRoute(data,stats.slice(0,1),{known:false},minute,'UTC',true,true,0,new Map()).finish,null)
+})
+
+test('fault statistics track elapsed time and completed room jobs without duplicating recent reports', async () => {
+  const {recordFault,faultStatistics} = await import('../smart_cleaning/model.mjs')
+  const data={...blank(),faults:[],completedCounts:{'vacuum.robot':5}}
+  const event={entity_id:'vacuum.robot',error:'Tank full',code:86}
+  assert.equal(recordFault(data,event,minute),true)
+  assert.equal(recordFault(data,event,minute+500),undefined)
+  data.completedCounts['vacuum.robot']=8
+  recordFault(data,event,61*minute)
+  recordFault(data,{entity_id:'vacuum.robot',low_water:'No water',code:4},62*minute)
+  const rows=faultStatistics(data.faults,'vacuum.robot')
+  assert.equal(rows[0].label,'Clean water empty')
+  assert.equal(rows[0].averageJobs,null)
+  assert.equal(rows[1].label,'Dirty water tank full')
+  assert.equal(rows[1].averageJobs,3)
+  assert.equal(rows[1].averageTime,60*minute)
+})

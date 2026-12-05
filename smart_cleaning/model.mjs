@@ -86,7 +86,7 @@ export function observe(data, states, now) {
 }
 
 export function makeJob(room, mode, source, vacuum, now) {
-  return {id:randomUUID(),roomId:room.id,name:room.name,segment:room.segment,mode,source,vacuum,queuedAt:now}
+  return {id:randomUUID(),roomId:room.id,name:room.name,segment:room.segment,segmentMap:room.segmentMap ?? '',mode,source,vacuum,queuedAt:now}
 }
 
 export function log(data, message, detail = '', level = 'info', now = Date.now()) {
@@ -102,6 +102,7 @@ export function finish(data, outcome, reason, now) {
   data.history.unshift(record)
   data.history.length = Math.min(3000,data.history.length)
   if (outcome === 'completed') {
+    if (data.completedCounts) data.completedCounts[job.vacuum] = (data.completedCounts[job.vacuum] ?? 0)+1
     const activity = data.activity[job.roomId]
     if (activity) activity.ms = 0
   }
@@ -159,4 +160,96 @@ export function statistics(history) {
     result.set(key,row)
   }
   return [...result.values()].map(row => ({...row,average:row.samples ? row.ms/row.samples : 0}))
+}
+
+export function dreameMap(entity) {
+  const unknown = {segments:[],known:false,key:'',name:''}
+  if (!entity || ['unknown','unavailable'].includes(entity.state)) return unknown
+  const {rooms,selected_map:name,selected_map_id:id,maps} = entity.attributes ?? {}
+  const entries = rooms && typeof rooms === 'object' && !Array.isArray(rooms) ? Object.keys(rooms) : []
+  const active = Array.isArray(maps) && id != null ? maps.find(map => String(map.id) === String(id)) : undefined
+  const selected = [name,active?.name,active?.custom_name,id == null ? null : String(id)]
+    .find(key => key != null && entries.includes(key))
+  const flat = entries.length && entries.every(key => /^\d+$/.test(key)) && entries.every(key => !Array.isArray(rooms[key]))
+  const key = selected ?? (!name && id == null && !flat && entries.length===1 ? entries[0] : undefined)
+  const source = Array.isArray(rooms) || flat ? rooms : key !== undefined ? rooms[key] : undefined
+  if (!source || typeof source !== 'object') return unknown
+  const list = Array.isArray(source) ? source : Object.entries(source).map(([id,value]) =>
+    typeof value === 'string' ? {id,name:value} : {id,...value})
+  const segments = list.map(room => ({id:Number(room?.id ?? room?.segment_id),name:String(room?.name ?? room?.room_name ?? '').slice(0,120)}))
+    .filter(room => Number.isInteger(room.id) && room.id>=1 && room.id<=255)
+  if (list.length && !segments.length) return unknown
+  return {segments,known:true,key:id != null ? 'id:'+id : key != null ? 'name:'+key : '',name:name || key || ''}
+}
+
+export function segmentProblem(room, map) {
+  if (room.segment == null) return 'Set a Dreame segment ID'
+  if (room.segmentMap && !map.known) return 'Waiting for the Dreame map'
+  if (room.segmentMap && map.key && room.segmentMap !== map.key) return 'Select a segment on the current Dreame map'
+  if (map.known && !map.segments.some(segment => segment.id === room.segment)) return 'Segment missing from Dreame — select again'
+  return ''
+}
+
+export function estimateRoute(data, stats, map, now, zone, connected, robotReady, blockedDock, states) {
+  const active = data.active
+  const allowed = data.queue.filter(job => {
+    const room = data.rooms.find(room => room.id === job.roomId)
+    return room?.segment === job.segment && (room.segmentMap ?? '') === (job.segmentMap ?? '') && !segmentProblem(room,map)
+  })
+  const included = new Set([active,...allowed].filter(Boolean).map(job=>job.roomId))
+  const candidates = connected ? data.rooms.filter(room => !included.has(room.id) && !segmentProblem(room,map))
+    .map(room=>({room,score:rule(data,room,states,now,zone).score}))
+    .filter(row=>row.score!==undefined).sort((a,b)=>b.score-a.score)
+    .map(({room})=>({roomId:room.id,name:room.name,mode:room.mode,provisional:true})) : []
+  const jobs = [...(active?[active]:[]),...allowed,...candidates]
+  let finish = connected && (robotReady || active?.runningAt) ? Math.max(now,blockedDock) : null
+  const visits = jobs.map((job,index)=>{
+    const estimated = stats.find(row=>row.roomId===job.roomId && row.mode===job.mode)?.average ?? 0
+    const elapsed = job===active ? (job.runningMs ?? 0)+(job.runningAt?Math.max(0,now-job.runningAt):0) : 0
+    if (!estimated || elapsed>=estimated) finish=null
+    if (finish !== null) finish += estimated-elapsed+(index ? data.settings.cooldown*minute : 0)
+    return {roomId:job.roomId,name:job.name,mode:job.mode,active:job===active,provisional:job.provisional,estimated,finish}
+  })
+  return {visits,finish:visits.length ? finish : null}
+}
+
+const faultLabels = new Map([
+  [10,'Clean water empty'],[107,'Clean water empty'],[213,'Clean water empty'],
+  [86,'Dirty water tank full'],[214,'Dirty water tank full'],
+  [11,'Dust bin or bag full'],[101,'Dust bin or bag full'],[104,'Dust bin or bag full'],[121,'Dust bin or bag full'],
+  [12,'Brush fault'],[13,'Brush fault'],[51,'Filter blocked'],[80,'Robot stuck'],[81,'Robot stuck'],
+])
+
+export function recordFault(data, event, now) {
+  const {entity_id:vacuum,code} = event
+  const detail = event.error ?? event.warning ?? event.low_water ?? ''
+  const numeric = code == null ? null : Number(code)
+  if (numeric === 0 || numeric === -1 || (!Number.isInteger(numeric) && !detail)) return
+  const waterLabel = [2,3,4,5].includes(numeric) ? 'Clean water empty' : numeric===6 ? 'Clean water tank not installed' : undefined
+  const category = event.low_water !== undefined ? waterLabel : faultLabels.get(numeric)
+  const label = category ?? (detail || 'Robot reported an error')
+  const id = category ?? (event.low_water === undefined ? String(code ?? detail) : 'low_water:'+String(code ?? detail))
+  const prior = data.faults.find(item=>item.vacuum===vacuum && item.id===id)
+  const count = data.completedCounts[vacuum] ?? 0
+  if (prior && now-prior.at < 30_000 && prior.completed===count) return
+  data.faults.unshift({vacuum,id,label,detail,code,at:now,completed:count})
+  data.faults.length = Math.min(1000,data.faults.length)
+  log(data,label,detail || String(code ?? ''),'warn',now)
+  return true
+}
+
+export function faultStatistics(faults,vacuum) {
+  const groups = new Map()
+  for (const issue of faults) {
+    if (issue.vacuum !== vacuum) continue
+    const group=groups.get(issue.id) ?? {label:issue.label,count:0,latest:issue.at,latestCount:issue.completed,oldest:issue.at,oldestCount:issue.completed}
+    group.count++
+    group.oldest=issue.at
+    group.oldestCount=issue.completed
+    groups.set(issue.id,group)
+  }
+  return [...groups.values()].map(group=>({...group,
+    averageTime:group.count>1 ? (group.latest-group.oldest)/(group.count-1) : null,
+    averageJobs:group.count>1 ? (group.latestCount-group.oldestCount)/(group.count-1) : null,
+  }))
 }

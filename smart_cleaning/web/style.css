@@ -72,3 +72,6 @@ li {padding:.3rem}
 .meter-label {display:flex;justify-content:space-between;align-items:baseline;gap:.4rem;font-size:.81rem}
 .meter-label strong {white-space:nowrap}
 .rule-meter progress {display:block;width:100%;height:.55rem;margin:.25rem 0;accent-color:var(--accent)}
+#plan-canvas {display:block;width:100%;height:auto;border-radius:8px;cursor:crosshair;outline:1px solid var(--line)}
+.plan-actions {margin-top:.8rem}
+#plan-route li {padding-block:.3rem}

@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, segmentServiceData, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, segmentServiceData, dreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -15,6 +15,10 @@ let data
 try {data = JSON.parse(readFileSync(file,'utf8'))}
 catch (error) {if (error.code !== 'ENOENT') throw error; data = blank()}
 data.settings = {...defaults,...data.settings}
+data.floorPlan ??= {image:'',shapes:[]}
+data.faults ??= []
+data.completedCounts ??= Object.fromEntries([...new Set(data.history.map(job=>job.vacuum))]
+  .map(vacuum=>[vacuum,data.history.filter(job=>job.vacuum===vacuum && job.outcome==='completed').length]))
 const states = new Map()
 const trackedSensors = new Set()
 function updateTrackedSensors() {
@@ -86,6 +90,10 @@ ha.connect({
       }
       return
     }
+    if (event.event_type !== 'state_changed') {
+      if (id === data.settings.vacuum && recordFault(data,event.data,now)) save()
+      return
+    }
     const previous = states.get(id)?.state
     if (next) states.set(id,next)
     else states.delete(id)
@@ -100,7 +108,7 @@ ha.connect({
     }
     if (id === data.settings.vacuum) save()
   },
-},'dreame_vacuum_task_status')
+},'dreame_vacuum_task_status','dreame_vacuum_error','dreame_vacuum_warning','dreame_vacuum_low_water')
 
 function call(domain,service,service_data) {
   return ha.call('call_service',{domain,service,service_data})
@@ -141,6 +149,11 @@ async function dispatch(job, now) {
     if (current.get(settings.modeEntity)?.state !== option) throw new Error('Dreame did not confirm the requested mode')
     if (!ready.has(current.get(job.vacuum)?.state)) throw new Error('Robot is no longer ready')
     const room = data.rooms.find(room => room.id === job.roomId)
+    if (!room || room.segment !== job.segment || (room.segmentMap ?? '') !== (job.segmentMap ?? '')) {
+      throw new Error('Room assignment changed — queue it again')
+    }
+    const problem = segmentProblem(room,dreameMap(current.get(job.vacuum)))
+    if (problem) throw new Error(problem)
     if (job.source === 'auto' && (!room || presence(room,current) !== 'vacant' || !doorOpen(room,current))) {
       throw new Error('The room is no longer vacant')
     }
@@ -200,7 +213,8 @@ function evaluate() {
     void dispatch(manual,now)
     return
   }
-  const candidates = data.rooms.map(room => ({room,...rule(data,room,states,now,timezone)}))
+  const map = currentMap()
+  const candidates = data.rooms.map(room => ({room,...roomRule(room,map,now)}))
     .filter(candidate => candidate.score !== undefined)
     .sort((a,b) => b.score-a.score)
   if (candidates.length) {
@@ -242,7 +256,7 @@ function readSettings(value) {
 }
 function readRoom(value,id) {
   const room = {
-    id, name:text(value.name), robotName:text(value.robotName ?? ''),
+    id, name:text(value.name), segmentMap:text(value.segmentMap ?? '',180), robotName:text(value.robotName ?? ''),
     segment:value.segment === null || value.segment === '' ? null : bounded(value.segment,1,255),
     sensors:text(value.sensors,2000).split(/[\s,]+/).filter(Boolean)
       .map(id => entity(id,id.startsWith('switch.') ? 'switch' : 'binary_sensor')).join(', '),
@@ -254,8 +268,26 @@ function readRoom(value,id) {
   return room
 }
 
+function readFloorPlan(value) {
+  if (!value || typeof value.image !== 'string' || value.image.length>650000 ||
+      (value.image && !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value.image)) ||
+      !Array.isArray(value.shapes) || value.shapes.length>255) throw new Error('Invalid floor plan')
+  let pointsTotal=0
+  const seen=new Set()
+  const shapes=value.shapes.map(({roomId,points})=>{
+    if (typeof roomId!=='string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(roomId) || seen.has(roomId) ||
+        !Array.isArray(points) || points.length<3 || points.length>100) throw new Error('Invalid floor plan')
+    seen.add(roomId)
+    pointsTotal+=points.length
+    if (pointsTotal>3000 || points.some(point=>!Array.isArray(point) || point.length!==2 ||
+        point.some(value=>!Number.isFinite(value) || value<0 || value>1))) throw new Error('Invalid floor plan')
+    return {roomId,points}
+  })
+  return {image:value.image,shapes}
+}
+
 function configurationBackup() {
-  return {format:'smart-cleaning-config',version:1,settings:data.settings,rooms:data.rooms}
+  return {format:'smart-cleaning-config',version:1,settings:data.settings,rooms:data.rooms,floorPlan:data.floorPlan}
 }
 
 function restoreConfiguration(value) {
@@ -276,8 +308,10 @@ function restoreConfiguration(value) {
     }
     return configured
   })
+  const floorPlan=value.floorPlan ? readFloorPlan(value.floorPlan) : {image:'',shapes:[]}
   data.settings = settings
   data.rooms = rooms
+  data.floorPlan = floorPlan
   data.activity = {}
   data.dockedAt = 0
   updateTrackedSensors()
@@ -293,24 +327,28 @@ async function body(req) {
   return JSON.parse(raw)
 }
 
-function mapSegments(vacuum) {
-  const {rooms,selected_map:map} = states.get(vacuum)?.attributes ?? {}
-  const entries = Array.isArray(rooms) ? rooms : rooms?.[map] ?? (Object.keys(rooms ?? {}).length === 1 ? Object.values(rooms)[0] : [])
-  if (!Array.isArray(entries)) return []
-  return entries.filter(room => Number.isInteger(Number(room?.id)) && Number(room.id) >= 1 && Number(room.id) <= 255)
-    .map(room => ({id:Number(room.id),name:typeof room.name === 'string' ? room.name : ''}))
+function currentMap() {
+  return dreameMap(connected ? states.get(data.settings.vacuum) : undefined)
+}
+function roomRule(room, map, now) {
+  const reason = segmentProblem(room,map)
+  return reason ? {reason} : connected ? rule(data,room,states,now,timezone) : {reason:'Offline'}
 }
 
-function summary() {
+function summary(includePlan) {
   const now = Date.now()
+  const map = currentMap()
   const stats = statistics(data.history)
   const average = data.active && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
-  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,segments:mapSegments(data.settings.vacuum),
+  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,map,segments:map.segments,
+    floorPlan:includePlan ? data.floorPlan : undefined,
+    route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
+    faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum).slice(0,50),
     robot:states.get(data.settings.vacuum)?.state,queue:data.queue,active:data.active && {...data.active,average},
     rooms:data.rooms.map(room => ({...room,
       occupancy:presence(room,states),
       progress:roomProgress(room,data.activity[room.id],now),
-      rule:connected ? rule(data,room,states,now,timezone) : {reason:'Offline'},
+      segmentProblem:segmentProblem(room,map),rule:roomRule(room,map,now),
       lastVacuum:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'mop')?.finishedAt,
       lastMop:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'vacuum')?.finishedAt,
     })),
@@ -322,6 +360,12 @@ function summary() {
 
 async function mutate(action,value) {
   switch (action) {
+    case 'floor-plan': {
+      const plan=readFloorPlan(value)
+      if (plan.shapes.some(shape=>!data.rooms.some(room=>room.id===shape.roomId))) throw new Error('Room not found')
+      data.floorPlan=plan
+      break
+    }
     case 'restore': restoreConfiguration(value); break;
     case 'schedule': {
       const start = clock(value.start), end = clock(value.end)
@@ -343,6 +387,15 @@ async function mutate(action,value) {
     case 'room': {
       const existing = data.rooms.find(room => room.id === value.id)
       const room = readRoom(value,existing?.id || randomUUID())
+      const map = currentMap()
+      if (value.selectMap === true) {
+        if (!map.known || (value.segmentMap ?? '') !== map.key || !map.segments.some(segment => segment.id === room.segment)) {
+          throw new Error('Dreame map changed — choose the room again')
+        }
+        room.segmentMap = map.key
+      } else if (existing?.segment === room.segment) room.segmentMap = existing.segmentMap ?? ''
+      else room.segmentMap = ''
+
       if (room.segment !== null && data.rooms.some(other => other.segment === room.segment && other.id !== room.id)) throw new Error('This segment already belongs to a room')
       if (existing) {
         if (existing.sensors !== room.sensors) delete data.activity[room.id]
@@ -356,6 +409,7 @@ async function mutate(action,value) {
       if ([...data.queue,data.active].some(job => job?.roomId === value.id)) throw new Error('Room has pending work')
       data.rooms = data.rooms.filter(room => room.id !== value.id)
       delete data.activity[value.id]
+      data.floorPlan.shapes=data.floorPlan.shapes.filter(shape=>shape.roomId!==value.id)
       updateTrackedSensors()
       log(data,'Room removed')
       break
@@ -367,6 +421,11 @@ async function mutate(action,value) {
       const rooms = [...new Set(value.ids)].map(id => data.rooms.find(room => room.id === id))
       if (rooms.some(room => room?.segment === null)) throw new Error('Set a Dreame segment ID for each selected room')
       if (rooms.some(room => !room)) throw new Error('Room not found')
+      const map = currentMap()
+      for (const room of rooms) {
+        const problem = segmentProblem(room,map)
+        if (problem) throw new Error(problem)
+      }
       rooms.sort((a,b) => b.priority-a.priority)
       const jobs = rooms.filter(room => ![...data.queue,data.active].some(job => job?.roomId === room.id && job?.mode === value.mode))
         .map(room => makeJob(room,value.mode,'manual',data.settings.vacuum,Date.now()))
@@ -402,8 +461,8 @@ async function mutate(action,value) {
   save()
 }
 
-const assets = new Map([['','index.html'],['index.html','index.html'],['app.js','app.js'],['locale.js','locale.js'],['style.css','style.css']])
-const mime = {'index.html':'text/html','app.js':'text/javascript','locale.js':'text/javascript','style.css':'text/css'}
+const assets = new Map([['','index.html'],['index.html','index.html'],['app.js','app.js'],['locale.js','locale.js'],['plan.js','plan.js'],['style.css','style.css']])
+const mime = {'index.html':'text/html','app.js':'text/javascript','locale.js':'text/javascript','plan.js':'text/javascript','style.css':'text/css'}
 function json(res,value,status=200) {
   res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'})
   res.end(JSON.stringify(value))
@@ -416,7 +475,7 @@ http.createServer(async (req,res) => {
       res.setHeader('Content-Disposition','attachment; filename="smart-cleaning-config.json"')
       return json(res,configurationBackup())
     }
-    if (req.method === 'GET' && path === 'api/status') return json(res,summary())
+    if (req.method === 'GET' && path === 'api/status') return json(res,summary(req.url.endsWith('?plan=1')))
     if (req.method === 'POST' && path === 'api/action' && /^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
       const {action,value} = await body(req)
       await mutate(action,value)

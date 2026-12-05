@@ -1,3 +1,4 @@
+import {mountPlan,resetPlan} from './plan.js'
 import {frontendLanguage,supported,translate} from './locale.js'
 
 const icons = {
@@ -15,7 +16,7 @@ const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const escape = value => String(value ?? '').replace(/[&<>"']/g,char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char])
 const node = id => document.getElementById(id)
 const tabs = [
-  ['overview','Overview','robot'],['rooms','Rooms','rooms'],['queue','Queue','list'],
+  ['overview','Overview','robot'],['rooms','Rooms','rooms'],['floor','Floor plan','rooms'],['queue','Queue','list'],
   ['history','History & logs','clock'],['settings','Settings','settings'],['guide','Guide','help'],
 ]
 const modes = ['vacuum','mop','both']
@@ -47,7 +48,7 @@ function header() {
   node('connection').dataset.online = online
   node('connection').innerHTML = (online ? icon('check') : icon('robot'))+t(online ? 'Connected' : 'Offline')
   const button = ([key,label,glyph]) => `<button data-tab="${key}" ${current===key?'aria-current="page"':''} title="${t(label)}" aria-label="${t(label)}">${icon(glyph)}${key==='guide'?'':t(label)}</button>`
-  node('nav').innerHTML = tabs.slice(0,4).map(button).join('')+'<div class="nav-end">'+tabs.slice(4).map(button).join('')+'</div>'
+  node('nav').innerHTML = tabs.slice(0,-2).map(button).join('')+'<div class="nav-end">'+tabs.slice(-2).map(button).join('')+'</div>'
 }
 
 function option(value,label,selected) {
@@ -89,7 +90,7 @@ function jobProgress(job) {
   return `<p>${t('Duration')} · ${duration(elapsed)}</p>`
 }
 function setup() {
-  const missing = model.rooms.some(room => room.segment === null)
+  const missing = model.rooms.some(room => room.segmentProblem)
   const settings = model.settings
   const needsMode = !settings.vacuum || !settings.modeEntity || !modes.some(key => settings[key+'Option'])
   if (!missing && !needsMode) return ''
@@ -109,10 +110,10 @@ function schedule() {
 
 function roomCard(room,pick) {
   return `<article class="room"><div class="room-title">
-    ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segment===null?'disabled':''} ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
+    ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segmentProblem?'disabled':''} ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
     <span class="tag">${t(room.occupancy)}</span></div>
     <p class="muted">${t(room.rule.reason)}</p>
-    ${pick && room.segment===null ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
+    ${pick && room.segmentProblem ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
     <small>${[escape(room.robotName), room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment].filter(Boolean).join(' · ')}</small>
     <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>
       meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed)).join('')}</div>
@@ -140,8 +141,11 @@ function roomEditor() {
     ${field('Room display name',input('name',room.name,'text','required maxlength="120"'))}
     ${field('Name on Dreame map (optional)',input('robotName',room.robotName,'text','maxlength="120"'))}
     <p class="muted full">${t('Dreame uses the segment ID to choose the room.')}</p>
-    ${model.segments.length ? field('Room on the Dreame map',`<select id="segment-pick">${option('',t('Choose a map room'),String(room.segment ?? ''))}
-    ${model.segments.map(item => option(String(item.id),escape((item.name || '')+' #'+item.id),String(room.segment))).join('')}</select>`) : ''}
+    ${field('Room on the Dreame map',`<select id="segment-pick">${option('',t('Choose a map room'),String(room.segment ?? ''))}
+    ${model.segments.map(item => option(String(item.id),escape((item.name || '')+' #'+item.id),room.segmentProblem ? '' : String(room.segment))).join('')}</select>`)}
+    <input type="hidden" name="segmentMap" value="${escape(model.map.key)}">
+    <input type="hidden" name="selectMap" value="">
+    <p class="muted full">${model.map.name ? escape(model.map.name)+' · ' : ''}${model.segments.length ? '' : t('Dreame has not provided a room list for the active map.')}</p>
     ${field('Map segment ID',input('segment',room.segment,'number','min="1" max="255"'))}
     ${field('Door contact',input('door',room.door,'text','list="door-options"'))}
     <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
@@ -179,12 +183,22 @@ function table(headers,rows) {
   <tbody>${rows.map(row => '<tr>'+row.map(value => '<td>'+value+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`
 }
 function history() {
-  const tabs = `<div class="subnav">${['History','Statistics','Logs'].map(view => action(view,`data-sub="${view}"${sub===view?' aria-current="page"':''}`)).join('')}</div>`
+  const tabs = `<div class="subnav">${['History','Statistics','Logs','Robot faults'].map(view => action(view,`data-sub="${view}"${sub===view?' aria-current="page"':''}`)).join('')}</div>`
   const rooms = [...new Map([...model.rooms.map(room => [room.id,room.name]),...model.stats.map(item => [item.roomId,item.name])])]
   const filter = `<div class="toolbar"><select id="room-filter" aria-label="${t('Room')}">${option('',t('All rooms'),roomFilter)}${rooms.map(([id,name]) => option(id,escape(name),roomFilter)).join('')}</select>
   ${sub==='History'?`<select id="result-filter" aria-label="${t('Result')}">${option('',t('All results'),resultFilter)}${options(results,resultFilter)}</select>`:''}</div>`
   let content
-  if (sub==='Logs') {
+  if (sub==='Robot faults') {
+    const number=new Intl.NumberFormat(language,{maximumFractionDigits:1})
+    const interval = ms => {
+      const [unit,divisor] = ms>=86400000 ? ['day',86400000] : ms>=3600000 ? ['hour',3600000] : ['minute',60000]
+      return new Intl.NumberFormat(language,{style:'unit',unit,maximumFractionDigits:1}).format(ms/divisor)
+    }
+    content = table(['Robot faults','Occurrences','Mean time between faults','Mean cleanings between faults','Last seen'],
+      model.faults.map(item=>[t(item.label),item.count,item.averageTime===null?'—':interval(item.averageTime),
+        item.averageJobs===null?'—':number.format(item.averageJobs),date(item.latest)]))+
+      table(['Time','Robot faults','Code','Reason'],model.faultHistory.map(item=>[date(item.at),t(item.label),escape(item.code ?? '—'),escape(item.detail)]))
+  } else if (sub==='Logs') {
     content = `<div class="toolbar"><select id="log-filter" aria-label="${t('Logs')}">${option('',t('All levels'),logFilter)}${option('warn',t('Warnings'),logFilter)}</select></div>`+
       table(['Time','Result','Reason'],model.logs.filter(item => !logFilter || item.level===logFilter)
         .map(item => [date(item.at),`<span class="${item.level==='warn'?'warn':''}">${t(item.message)}</span>`,escape(item.detail)]))
@@ -245,11 +259,31 @@ function guide() {
   ].map(([title,details]) => `<section class="panel"><h2>${t(title)}</h2><p>${t(details)}</p></section>`).join('')
 }
 
+function floor() {
+  if (!model.floorPlan) return ''
+  return `<section class="panel" id="floor-plan" tabindex="0">
+    <div class="toolbar">
+      ${field('Room',`<select id="plan-room"></select>`)}
+      ${field('Background photo',`<input id="plan-photo" type="file" accept="image/*">`)}
+      ${action('Remove background','id="plan-no-photo"')}
+    </div>
+    <p class="muted">${t('Choose a room and mark its corners. You can also paste a background photo here.')}</p>
+    <canvas id="plan-canvas" width="1000" height="620" aria-label="${t('Floor plan')}"></canvas>
+    <div class="actions plan-actions">
+      ${action('Undo corner','id="plan-undo"')}
+      ${action('Close outline','id="plan-outline"')}
+      ${action('Remove outline','id="plan-remove"')}
+      ${action('Save floor plan','id="plan-save" class="primary"','check')}
+    </div></section>
+    <section class="panel"><h2>${t('Cleaning order and estimates')}</h2><div id="plan-route"></div></section>`
+}
+
 function render() {
   header()
   if (!model) return
-  const screens = {overview,rooms,queue,history,settings,guide}
+  const screens = {overview,rooms,floor,queue,history,settings,guide}
   node('view').innerHTML = `<h1>${t(tabs.find(([key]) => key===current)[1])}</h1>`+screens[current]()
+  if (current==='floor') mountPlan({model,node,t,escape,option,send,date,duration,notify})
 }
 
 async function refresh(force=false) {
@@ -257,7 +291,7 @@ async function refresh(force=false) {
   refreshRunning = true
   const previous = model
   try {
-    const response = await fetch('api/status')
+    const response = await fetch('api/status'+(current==='floor'?'?plan=1':''))
     if (!response.ok) throw new Error('Offline')
     model = await response.json()
     online = model.connected
@@ -266,7 +300,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = edit || node('schedule-form')?.dataset.dirty || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const editing = edit || node('floor-plan')?.dataset.loading || node('schedule-form')?.dataset.dirty || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   if (force || !previous || (!editing && (changed || JSON.stringify(previous) !== JSON.stringify(model) || (current==='queue' && model?.active)))) render()
   else if (node('connection').dataset.online !== String(online)) header()
 }
@@ -290,7 +324,7 @@ document.addEventListener('click',event => {
   const button = event.target.closest('button[type="button"],#nav button')
   if (!button) return
   const {tab,sub:subtab,edit:id,remove,cancel,stop} = button.dataset
-  if (tab) {current=tab;edit=null;render()}
+  if (tab) {current=tab;edit=null;render();if (tab==='floor') void refresh(true)}
   else if (subtab) {sub=subtab;render()}
   else if (button.id==='add-room') {
     edit={...model.roomDefaults}
@@ -304,7 +338,8 @@ document.addEventListener('click',event => {
   else if (button.id==='suggest-modes') suggestModes()
   else if (button.id==='enqueue') {
     if (!model.settings.modeEntity || !model.settings[mode+'Option']) return notify('Configure the selected cleaning mode in Settings')
-    void send('queue',{ids:[...chosen],mode},()=>chosen.clear())
+    const ids=model.rooms.filter(room => chosen.has(room.id) && !room.segmentProblem).map(room=>room.id)
+    if (ids.length) void send('queue',{ids,mode},()=>chosen.clear())
   }
 })
 
@@ -317,6 +352,7 @@ document.addEventListener('change',({target}) => {
   } else if (target.id==='segment-pick' && target.value) {
     const form=node('room-form')
     form.elements.segment.value=target.value
+    form.elements.selectMap.value='yes'
     form.elements.robotName.value=model.segments.find(item => item.id===Number(target.value))?.name ?? ''
   } else if (target.id==='language') {
     if (node('settings-form').dataset.dirty && !confirm(translate('Discard unsaved settings?',language))) {target.value=preference;return}
@@ -355,6 +391,7 @@ function suggestModes() {
 }
 
 document.addEventListener('input',({target}) => {
+  if (target.form?.id === 'room-form' && target.name==='segment') target.form.elements.selectMap.value=''
   if (target.form?.id === 'schedule-form') target.form.dataset.dirty='true'
   if (target.form?.id !== 'settings-form') return
   target.form.dataset.dirty='true'
@@ -371,7 +408,7 @@ document.addEventListener('submit',async event => {
     const file = form.elements.backup.files[0]
     if (!file || file.size > 1_000_000) return notify('Unsupported Smart Cleaning backup')
     if (!confirm(translate('Restore replaces rooms and settings and pauses automation. History is kept.',language))) return
-    try {await send('restore',JSON.parse(await file.text()),()=>chosen.clear())}
+    try {await send('restore',JSON.parse(await file.text()),()=>{chosen.clear();resetPlan()})}
     catch {notify('Unsupported Smart Cleaning backup')}
     return
   }
@@ -379,7 +416,7 @@ document.addEventListener('submit',async event => {
   event.preventDefault()
   const value=Object.fromEntries(new FormData(form))
   value.enabled=form.elements.enabled.checked
-  if (form.id==='room-form') void send('room',{...value,id:edit.id},()=>{edit=null})
+  if (form.id==='room-form') void send('room',{...value,selectMap:value.selectMap==='yes',id:edit.id},()=>{edit=null})
   else if (form.id==='schedule-form') {
     if (value.enabled && (!model.settings.vacuum || !model.settings.modeEntity || !modes.some(key=>model.settings[key+'Option']))) {
       notify('Configure the robot and cleaning mode first')

@@ -9,7 +9,7 @@ export function createHomeAssistant({token, core = 'http://supervisor/core', Soc
       if (!liveCall) throw new Error('Home Assistant offline')
       return liveCall(type,data)
     },
-    connect({snapshot, event, connection}, commandEvent) {
+    connect({snapshot, event, connection}, ...commandEvents) {
       if (!token || !Socket) {
         connection(false, 'Home Assistant offline')
         return () => {}
@@ -44,7 +44,7 @@ export function createHomeAssistant({token, core = 'http://supervisor/core', Soc
         watchdog = setTimeout(() => current.close(), 12000)
         async function initialize() {
           try {
-            await Promise.all(['state_changed', commandEvent].map(event_type =>
+            await Promise.all(['state_changed', ...commandEvents].map(event_type =>
               call('subscribe_events', {event_type})))
             const [states, config] = await Promise.all([call('get_states'), call('get_config')])
             if (stopped || current !== socket || current.readyState !== 1) return
