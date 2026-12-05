@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, roomDefaults, modes, minute, ready, inWindow, entitiesFor, presence, observe, rule, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -140,7 +140,7 @@ async function dispatch(job, now) {
     if (current.get(settings.modeEntity)?.state !== option) throw new Error('Dreame did not confirm the requested mode')
     if (!ready.has(current.get(job.vacuum)?.state)) throw new Error('Robot is no longer ready')
     const room = data.rooms.find(room => room.id === job.roomId)
-    if (job.source === 'auto' && (!room || presence(room,current) !== 'vacant')) {
+    if (job.source === 'auto' && (!room || presence(room,current) !== 'vacant' || !doorOpen(room,current))) {
       throw new Error('The room is no longer vacant')
     }
     if (!connected || data.active !== active) return
@@ -221,11 +221,63 @@ function clock(value) {
   if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error('Invalid time')
   return value
 }
+function readSettings(value) {
+  return {
+    vacuum:entity(value.vacuum,'vacuum'),modeEntity:entity(value.modeEntity,'select'),
+    vacuumOption:text(value.vacuumOption),mopOption:text(value.mopOption),bothOption:text(value.bothOption),
+    enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
+    cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
+  }
+}
+function readRoom(value,id) {
+  const room = {
+    id, name:text(value.name),
+    segment:value.segment === null || value.segment === '' ? null : bounded(value.segment,1,255),
+    sensors:text(value.sensors,2000).split(/[\s,]+/).filter(Boolean)
+      .map(id => entity(id,id.startsWith('switch.') ? 'switch' : 'binary_sensor')).join(', '),
+    door:entity(value.door ?? '','binary_sensor'),
+    enabled:value.enabled === true, mode:value.mode, priority:bounded(value.priority,0,100),
+    activity:bounded(value.activity,0,1440),vacant:bounded(value.vacant,0,1440),interval:bounded(value.interval,1,720),
+  }
+  if (!room.name || !modes.includes(room.mode) || (room.enabled && !room.sensors)) throw new Error('Enter a room name, mode and presence sensors for automation')
+  return room
+}
+
+function configurationBackup() {
+  return {format:'smart-cleaning-config',version:1,settings:data.settings,rooms:data.rooms}
+}
+
+function restoreConfiguration(value) {
+  if (data.active || data.queue.length) throw new Error('Wait for the queue before restoring configuration')
+  if (value?.format !== 'smart-cleaning-config' || value.version !== 1 || !Array.isArray(value.rooms) || value.rooms.length > 255) {
+    throw new Error('Unsupported Smart Cleaning backup')
+  }
+  const settings = {...readSettings(value.settings),enabled:false}
+  const ids = new Set(), segments = new Set()
+  const rooms = value.rooms.map(room => {
+    const id = room.id ?? randomUUID()
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id) || id in Object.prototype || ids.has(id)) throw new Error('Invalid or duplicate room ID')
+    ids.add(id)
+    const configured = readRoom(room,id)
+    if (configured.segment !== null) {
+      if (segments.has(configured.segment)) throw new Error('This segment already belongs to a room')
+      segments.add(configured.segment)
+    }
+    return configured
+  })
+  data.settings = settings
+  data.rooms = rooms
+  data.activity = {}
+  data.dockedAt = 0
+  updateTrackedSensors()
+  log(data,'Configuration restored',String(rooms.length))
+}
+
 async function body(req) {
   let raw = ''
   for await (const chunk of req) {
     raw += chunk
-    if (raw.length > 32_000) throw new Error('Request too large')
+    if (raw.length > 1_000_000) throw new Error('Request too large')
   }
   return JSON.parse(raw)
 }
@@ -241,21 +293,17 @@ function summary() {
       lastMop:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'vacuum')?.finishedAt,
     })),
     history:data.history.slice(0,200),logs:data.logs,stats:statistics(data.history),
-    entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select)\./.test(item.entity_id))
+    entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select|switch)\./.test(item.entity_id))
       .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
   }
 }
 
 async function mutate(action,value) {
   switch (action) {
+    case 'restore': restoreConfiguration(value); break;
     case 'settings': {
       if (data.active || data.queue.length) throw new Error('Wait for the queue before changing robot settings')
-      const next = {
-        vacuum:entity(value.vacuum,'vacuum'),modeEntity:entity(value.modeEntity,'select'),
-        vacuumOption:text(value.vacuumOption),mopOption:text(value.mopOption),bothOption:text(value.bothOption),
-        enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
-        cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
-      }
+      const next = readSettings(value)
       if (next.enabled && (!next.vacuum || !next.modeEntity)) throw new Error('Configure the robot and cleaning mode first')
       if (next.vacuum !== data.settings.vacuum) data.dockedAt = 0
       data.settings = next
@@ -264,14 +312,8 @@ async function mutate(action,value) {
     }
     case 'room': {
       const existing = data.rooms.find(room => room.id === value.id)
-      const room = {
-        id:existing?.id || randomUUID(), name:text(value.name), segment:bounded(value.segment,1,255),
-        sensors:text(value.sensors,2000).split(/[\s,]+/).filter(Boolean).map(id => entity(id,'binary_sensor')).join(', '),
-        enabled:value.enabled === true, mode:value.mode, priority:bounded(value.priority,0,100),
-        activity:bounded(value.activity,0,1440),vacant:bounded(value.vacant,0,1440),interval:bounded(value.interval,1,720),
-      }
-      if (!room.name || !modes.includes(room.mode) || (room.enabled && !room.sensors)) throw new Error('Enter a room name, mode and presence sensors for automation')
-      if (data.rooms.some(other => other.segment === room.segment && other.id !== room.id)) throw new Error('This segment already belongs to a room')
+      const room = readRoom(value,existing?.id || randomUUID())
+      if (room.segment !== null && data.rooms.some(other => other.segment === room.segment && other.id !== room.id)) throw new Error('This segment already belongs to a room')
       if (existing) {
         if (existing.sensors !== room.sensors) delete data.activity[room.id]
         Object.assign(existing,room)
@@ -292,6 +334,7 @@ async function mutate(action,value) {
       if (!data.settings.vacuum || !data.settings.modeEntity || !modes.includes(value.mode) || !modeOption(value.mode) ||
           !Array.isArray(value.ids) || !value.ids.length) throw new Error('Select rooms and configure the requested cleaning mode')
       const rooms = [...new Set(value.ids)].map(id => data.rooms.find(room => room.id === id))
+      if (rooms.some(room => room?.segment === null)) throw new Error('Set a Dreame segment ID for each selected room')
       if (rooms.some(room => !room)) throw new Error('Room not found')
       rooms.sort((a,b) => b.priority-a.priority)
       const jobs = rooms.filter(room => ![...data.queue,data.active].some(job => job?.roomId === room.id && job?.mode === value.mode))
@@ -338,6 +381,10 @@ function json(res,value,status=200) {
 http.createServer(async (req,res) => {
   const path = req.url.split('?')[0].replace(/^\//,'')
   try {
+    if (req.method === 'GET' && path === 'api/backup') {
+      res.setHeader('Content-Disposition','attachment; filename="smart-cleaning-config.json"')
+      return json(res,configurationBackup())
+    }
     if (req.method === 'GET' && path === 'api/status') return json(res,summary())
     if (req.method === 'POST' && path === 'api/action' && /^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
       const {action,value} = await body(req)

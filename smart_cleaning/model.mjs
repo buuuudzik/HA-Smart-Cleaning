@@ -6,7 +6,7 @@ export const defaults = {
   enabled:false, start:'08:00', end:'21:00', cooldown:3, timeout:90,
 }
 export const roomDefaults = {
-  name:'', segment:1, sensors:'', enabled:false, mode:'vacuum', priority:50,
+  name:'', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
   activity:15, vacant:10, interval:24,
 }
 export const minute = 60_000
@@ -37,9 +37,15 @@ export function presence(room, states) {
   return 'unknown'
 }
 
+export function doorOpen(room,states) {
+  return !room.door || states.get(room.door)?.state === 'on'
+}
+
 export function rule(data, room, states, now, zone) {
   const observed = data.activity[room.id]
   if (!data.settings.enabled || !room.enabled) return {reason:'Automation disabled'}
+  if (room.segment === null) return {reason:'Set a Dreame segment ID'}
+  if (!doorOpen(room,states)) return {reason:'Waiting for the door to open'}
   if (!inWindow(now,zone,data.settings.start,data.settings.end)) return {reason:'Outside cleaning hours'}
   const occupancy = presence(room,states)
   if (occupancy !== 'vacant') return {reason:occupancy === 'occupied' ? 'Motion or presence detected' : 'Presence data unavailable'}

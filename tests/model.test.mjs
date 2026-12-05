@@ -12,7 +12,7 @@ test('time windows use Home Assistant time zone and support midnight', () => {
 test('presence counts occupied time, requires every sensor to be off, and enforces the attempt interval', () => {
   const data = blank()
   Object.assign(data.settings,{enabled:true,start:'00:00',end:'00:00'})
-  const room = {...roomDefaults,id:'kitchen',enabled:true,sensors:'binary_sensor.motion,binary_sensor.presence',activity:5,vacant:2}
+  const room = {...roomDefaults,id:'kitchen',segment:2,enabled:true,sensors:'binary_sensor.motion,binary_sensor.presence',activity:5,vacant:2}
   data.rooms.push(room)
   const states = new Map([['binary_sensor.motion',{state:'on'}]])
   observe(data,states,minute)
@@ -66,4 +66,18 @@ test('Home Assistant language matches variants and defaults to English for unsup
   assert.equal(supported('de_DE'),'de')
   assert.equal(supported('fr'),undefined)
   assert.equal(translate('Overview','en'),'Overview')
+})
+
+test('imported rooms require a segment and, when configured, an open door for automation', () => {
+  const data = blank()
+  Object.assign(data.settings,{enabled:true,start:'00:00',end:'00:00'})
+  const room = {...roomDefaults,id:'bathroom',enabled:true,sensors:'switch.light',door:'binary_sensor.door',vacant:0,activity:0}
+  data.rooms.push(room)
+  const states = new Map([['switch.light',{state:'off'}]])
+  observe(data,states,minute)
+  assert.equal(rule(data,room,states,minute,'UTC').reason,'Set a Dreame segment ID')
+  room.segment = 3
+  assert.equal(rule(data,room,states,minute,'UTC').reason,'Waiting for the door to open')
+  states.set(room.door,{state:'on'})
+  assert.equal(rule(data,room,states,minute,'UTC').reason,'Ready')
 })

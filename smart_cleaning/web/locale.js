@@ -1,4 +1,12 @@
 const translations = {
+  'Configuration backup':['Kopia konfiguracji','Konfigurationssicherung'],
+  'Download backup':['Pobierz kopię','Sicherung herunterladen'],
+  'Restore backup':['Wgraj kopię','Sicherung einspielen'],
+  'Restore replaces rooms and settings and pauses automation. History is kept.':['Wgranie kopii zastąpi pokoje i ustawienia oraz wstrzyma automatykę. Historia zostanie zachowana.','Die Wiederherstellung ersetzt Räume und Einstellungen und pausiert die Automatik. Der Verlauf bleibt erhalten.'],
+  'Unsupported Smart Cleaning backup':['Nieobsługiwany plik kopii Smart Cleaning','Nicht unterstützte Smart-Cleaning-Sicherung'],
+  'Set a Dreame segment ID':['Uzupełnij identyfikator segmentu Dreame','Dreame-Segment-ID eintragen'],
+  'Door contact':['Kontaktron drzwi','Türkontakt'],
+  'Waiting for the door to open':['Oczekiwanie na otwarcie drzwi','Wartet auf offene Tür'],
   'Overview':['Przegląd','Übersicht'],
   'Rooms':['Pokoje','Räume'],
   'Queue':['Kolejka','Warteschlange'],

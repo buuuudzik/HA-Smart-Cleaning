@@ -78,7 +78,7 @@ function action(label,attrs='',glyph='') {
 
 function roomCard(room,pick) {
   return `<article class="room"><div class="room-title">
-    ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
+    ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segment===null?'disabled':''} ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
     <span class="tag">${t(room.occupancy)}</span></div>
     <p class="muted">${t(room.rule.reason)}</p>
     <dl><div><dt>${t('Occupied time')}</dt><dd>${room.used} min</dd></div>
@@ -100,9 +100,11 @@ function roomEditor() {
   const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
   return `<form class="panel" id="room-form"><div class="fields">
     ${field('Room name',input('name',room.name,'text','required maxlength="120"'))}
-    ${field('Map segment ID',number('segment',1,255))}
+    ${field('Map segment ID',input('segment',room.segment,'number','min="1" max="255"'))}
+    ${field('Door contact',input('door',room.door,'text','list="door-options"'))}
+    <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
     ${field('Motion or presence sensors',input('sensors',room.sensors,'text','maxlength="2000"'),true)}
-    ${field('Add sensor',`<input id="sensor-pick" list="presence-options" autocomplete="off"><datalist id="presence-options">${entityOptions('binary_sensor')}</datalist>`,true)}
+    ${field('Add sensor',`<input id="sensor-pick" list="presence-options" autocomplete="off"><datalist id="presence-options">${entityOptions('binary_sensor')}${entityOptions('switch')}</datalist>`,true)}
     ${field('Cleaning mode',select('mode',modes,room.mode))}
     ${field('Priority',number('priority',0,100))}
     ${field('Occupied time before cleaning (min)',number('activity',0,1440))}
@@ -174,6 +176,11 @@ function settings() {
     ${checkbox('enabled',s.enabled,'Automatic cleaning')}
     </div><button class="primary">${icon('check')}${t('Save')}</button></form>
     <section class="panel"><div class="fields">${field('Language',`<select id="language">${option('auto',t('Match Home Assistant'),preference)}${option('en','English',preference)}${option('pl','Polski',preference)}${option('de','Deutsch',preference)}</select>`)}</div></section>
+    <section class="panel"><h2>${t('Configuration backup')}</h2>
+    <p>${t('Restore replaces rooms and settings and pauses automation. History is kept.')}</p>
+    <div class="actions"><a class="button" href="api/backup" download>${t('Download backup')}</a></div>
+    <form id="restore-form" class="toolbar"><input type="file" name="backup" aria-label="${t('Configuration backup')}" accept=".json,application/json" required>
+    <button>${t('Restore backup')}</button></form></section>
     <section class="panel"><h2>${t('About Smart Cleaning')} <span class="tag">v${escape(model.version)}</span></h2>
     <p>${t('Schedules Dreame room cleaning from presence and tracks the results.')}</p>
     <a class="button coffee" href="https://buymeacoffee.com/buuuudzik" target="_blank" rel="noopener noreferrer">${icon('coffee')} Buy me a coffee</a></section>`
@@ -208,7 +215,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = edit || node('settings-form')?.dataset.dirty || node('view').contains(document.activeElement)
+  const editing = edit || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   if (force || !previous || (!editing && (changed || JSON.stringify(previous) !== JSON.stringify(model) || (current==='queue' && model?.active)))) render()
   else if (node('connection').dataset.online !== String(online)) header()
 }
@@ -235,7 +242,7 @@ document.addEventListener('click',event => {
   if (tab) {current=tab;edit=null;render()}
   else if (subtab) {sub=subtab;render()}
   else if (button.id==='add-room') {
-    edit={...model.roomDefaults,segment:Array.from({length:255},(_,i)=>i+1).find(n=>model.rooms.every(room=>room.segment!==n)) || 1}
+    edit={...model.roomDefaults}
     render()
   }
   else if (button.id==='close-edit') {edit=null;render()}
@@ -278,8 +285,17 @@ document.addEventListener('input',({target}) => {
   }
 })
 
-document.addEventListener('submit',event => {
+document.addEventListener('submit',async event => {
   const form=event.target
+  if (form.id === 'restore-form') {
+    event.preventDefault()
+    const file = form.elements.backup.files[0]
+    if (!file || file.size > 1_000_000) return notify('Unsupported Smart Cleaning backup')
+    if (!confirm(translate('Restore replaces rooms and settings and pauses automation. History is kept.',language))) return
+    try {await send('restore',JSON.parse(await file.text()),()=>chosen.clear())}
+    catch {notify('Unsupported Smart Cleaning backup')}
+    return
+  }
   if (!['settings-form','room-form'].includes(form.id)) return
   event.preventDefault()
   const value=Object.fromEntries(new FormData(form))
