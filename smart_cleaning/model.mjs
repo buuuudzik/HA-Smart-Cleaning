@@ -7,7 +7,7 @@ export const defaults = {
   forceQuiet:false, suctionEntity:'', quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
 }
 export const roomDefaults = {
-  name:'', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
+  name:'', icon:'room', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
   passes:null, suction:null, water:null,
   activity:15, vacant:10, interval:24, ignoreShortPresence:false, shortPresenceSeconds:60,
 }

@@ -146,3 +146,13 @@ li {padding:.3rem}
 .room-quick-actions button {font-size:.875rem;padding:.38rem .55rem}
 .meter-toggle {padding:.1rem .25rem;border-color:transparent;background:transparent;font-weight:700;white-space:nowrap}
 .meter-toggle:hover,.meter-toggle[aria-expanded=true] {border-color:var(--line);background:var(--paper)}
+.room-glyph {color:var(--accent);width:1.15em;height:1.15em}
+.room-name {display:flex;align-items:center;gap:.45rem}
+.room-icon-picker {min-width:0;margin:0;padding:0;border:0}
+.room-icon-picker legend {color:var(--muted);padding:0;margin-bottom:.35rem}
+.room-icon-picker > div {display:flex;gap:.4rem;flex-wrap:wrap}
+.room-icon-picker .icon-choice {position:relative;display:grid;cursor:pointer}
+.icon-choice input {position:absolute;width:100%;height:100%;inset:0;margin:0;opacity:0;cursor:pointer}
+.icon-choice span {display:grid;place-items:center;min-width:2.55rem;min-height:2.55rem;border:1px solid var(--line);border-radius:8px}
+.icon-choice input:checked + span {background:var(--soft);border-color:var(--accent)}
+.icon-choice input:focus-visible + span {outline:2px solid var(--accent);outline-offset:2px}

@@ -1,4 +1,4 @@
-import './dashboard-card.js'
+import {roomIcon,roomIcons} from './dashboard-card.js'
 import {mountPlan,resetPlan} from './plan.js'
 import {frontendLanguage,supported,translate} from './locale.js'
 
@@ -213,7 +213,7 @@ function roomCard(room,pick) {
     : ''
   const mapLabel = [escape(room.robotName),segmentLabel].filter(Boolean).join(' · ')
   return `<article class="room"><div class="room-title">
-    ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segmentProblem?'disabled':''} ${chosen.has(room.id)?'checked':''}><strong>${escape(room.name)}</strong></label>` : `<h3>${escape(room.name)}</h3>`}
+    ${pick ? `<label><input type="checkbox" data-room="${room.id}" ${room.segmentProblem?'disabled':''} ${chosen.has(room.id)?'checked':''}>${roomIcon(room.icon)}<strong>${escape(room.name)}</strong></label>` : `<h3 class="room-name">${roomIcon(room.icon)}${escape(room.name)}</h3>`}
     <span class="tag">${t(room.occupancy)}</span></div>
     <p class="muted">${t(room.rule.reason)}</p>
     ${pick && room.segmentProblem ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
@@ -304,6 +304,15 @@ function changeSensors(id,remove=false) {
   picker.focus()
 }
 
+function roomIconPicker(selected) {
+  const choice=Object.hasOwn(roomIcons,selected) ? selected : 'room'
+  return `<fieldset class="room-icon-picker full"><legend>${t('Room icon')}</legend>
+    <div>${Object.entries(roomIcons).map(([key,[label]])=>`<label class="icon-choice" title="${t(label)}">
+      <input type="radio" name="icon" value="${key}" aria-label="${t(label)}" ${key===choice?'checked':''}>
+      <span>${roomIcon(key)}</span></label>`).join('')}</div>
+  </fieldset>`
+}
+
 function roomEditor() {
   const room = edit
   const level = (key,values) => `<select name="${key}">${option('',t('Use robot default'),String(room[key] ?? ''))}
@@ -314,6 +323,7 @@ function roomEditor() {
     `<div class="room-field ${full?'full':''}">${field(label,control.replace(/^<(input|select) /,`<$1 aria-describedby="room-help-${id}" `))}
     <small id="room-help-${id}">${t(help)}</small></div>`
   return `<form class="panel" id="room-form"><p class="muted">${t('Room setup summary')}</p><div class="fields room-fields">
+    ${roomIconPicker(room.icon)}
     ${explain('name','Room display name',input('name',room.name,'text','required maxlength="120"'),'Room name help')}
     ${explain('robot','Name on Dreame map (optional)',input('robotName',room.robotName,'text','maxlength="120"'),'Robot name help')}
     ${explain('map','Room on the Dreame map',`<select id="segment-pick">${segmentOptions(room.segmentProblem ? '' : room.segment)}</select>`,'Map room help')}

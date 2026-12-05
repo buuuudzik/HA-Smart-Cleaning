@@ -1,4 +1,27 @@
 const types = {system:'smart-cleaning-card',room:'smart-cleaning-room-card'}
+export const roomIcons = {
+  room:['General room','M4 3h16v18H4zM4 12h8m0-9v5m0 8v5'],
+  living:['Living room','M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M3 16v-3a2 2 0 0 1 4 0v1h10v-1a2 2 0 0 1 4 0v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm2 2v2m14-2v2'],
+  kitchen:['Kitchen','M5 3h14v18H5zM5 9h14m-11 5v3m8-11h.01m-4 0h.01m-4 0h.01'],
+  bedroom:['Bedroom','M3 18V7m18 11v-4H3m0-3h5v3m1-3h10a2 2 0 0 1 2 2v1M3 18h18'],
+  bathroom:['Bathroom','M3 12h18l-2 6H5zm2 0V6a3 3 0 0 1 6 0v1m-5 11v2m12-2v2'],
+  office:['Office','M4 5h16v11H4zM9 20h6m-3-4v4'],
+  dining:['Dining room','M5 3v6a2 2 0 0 0 4 0V3M7 3v18m9-18c-2 2-3 5-3 9h3m0-9v18'],
+  hallway:['Hallway','M4 20V4h7v16m2 0V4h7v16M4 20h16m-3-8h.01m-10 0h.01'],
+  closet:['Closet','M4 3h16v18H4zm8 0v18m-3-10v2m6-2v2'],
+  utility:['Utility room','M4 3h16v18H4zM4 8h16m-12-3h.01m3 0h.01M16 14a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'],
+  kids:['Kids room','M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4'],
+  garage:['Garage','m3 12 3-6h12l3 6v6H3zm0 0h18m-15 2h2m8 0h2M4 18v2m16-2v2'],
+  stairs:['Stairs','M3 20h6v-5h5v-5h5V5h2M3 20v1'],
+  balcony:['Balcony','M3 10h18M4 10v10m4-10v10m4-10v10m4-10v10m4-10v10M3 20h18M12 3v3m5-2-2 2M7 4l2 2'],
+}
+
+export function roomIcon(key) {
+  const [,path] = Object.hasOwn(roomIcons,key) ? roomIcons[key] : roomIcons.room
+  return `<svg class="room-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
+}
+
 const words = {
   'Overview':['Przegląd','Übersicht'], 'Smart Cleaning room':['Pokój Smart Cleaning','Smart-Cleaning-Raum'],
   'Robot':['Robot','Roboter'], 'Automation':['Automatyka','Automatik'], 'Enable':['Włącz','Aktivieren'],
@@ -95,6 +118,7 @@ const styles=`
   .robot-icon.moving svg{animation:smart-cleaning-roll 2.2s ease-in-out infinite}
   @keyframes smart-cleaning-roll{0%,100%{transform:translateX(-2px) rotate(-12deg)}50%{transform:translateX(2px) rotate(12deg)}}
   @media (prefers-reduced-motion:reduce){.robot-icon.moving svg{animation:none}}
+  .head .room-glyph{width:24px;height:24px;flex:none;color:var(--primary-color,#22765d)}
   .head{padding:16px;display:flex;align-items:center;gap:8px;font-size:1.15rem;font-weight:650}
   .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
   .label{color:var(--secondary-text-color,#4c665c)}
@@ -241,7 +265,7 @@ class SmartCleaningCard extends HTMLElement {
     const robot=`<span class="robot-icon ${moving?'moving':''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
       <circle cx="12" cy="12" r="9"/><path d="M5 16h14M9 10h6"/><circle cx="12" cy="7" r="1"/></svg></span>`
     this.shadowRoot.innerHTML=`<style>${styles}</style><ha-card>
-      <header class="head">${robot}${title}${this.config.demo?`<span class="tag">${this.tr('Demo')}</span>`:''}</header>
+      <header class="head">${robot}${scoped&&room?roomIcon(room.icon):''}${title}${this.config.demo?`<span class="tag">${this.tr('Demo')}</span>`:''}</header>
       <div class="content">
       ${this.error?`<p class="problem" role="status">${this.tr(this.error)}</p>`:''}
       ${this.data?(scoped?this.roomView(room):this.system()):this.error?'':`<p>${this.tr('Connect to Smart Cleaning')}</p>`}

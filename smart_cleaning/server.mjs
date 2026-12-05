@@ -357,7 +357,7 @@ function readSettings(value) {
 function readRoom(value,id) {
   const optionalNumber = (value,min,max) => value == null || value === '' ? null : bounded(value,min,max)
   const room = {
-    id, name:text(value.name), segmentMap:text(value.segmentMap ?? '',180), robotName:text(value.robotName ?? ''),
+    id, name:text(value.name), icon:text(value.icon ?? 'room',24), segmentMap:text(value.segmentMap ?? '',180), robotName:text(value.robotName ?? ''),
     segment:value.segment === null || value.segment === '' ? null : bounded(value.segment,1,255),
     sensors:text(value.sensors,2000).split(/[\s,]+/).filter(Boolean)
       .map(id => entity(id,id.startsWith('switch.') ? 'switch' : 'binary_sensor')).join(', '),
@@ -498,8 +498,8 @@ function dashboard() {
   return {
     connected:view.connected,robot:view.robot,timeZone:view.timezone,enabled,start,end,
     modes:modes.filter(mode=>view.settings.modeEntity && view.settings[mode+'Option']),
-    rooms:view.rooms.map(({id,name,enabled,mode,occupancy,segmentProblem,rule,lastVacuum,lastMop,progress})=>
-      ({id,name,enabled,mode,occupancy,segmentProblem,rule:rule.reason,lastVacuum,lastMop,progress})),
+    rooms:view.rooms.map(({id,name,icon,enabled,mode,occupancy,segmentProblem,rule,lastVacuum,lastMop,progress})=>
+      ({id,name,icon,enabled,mode,occupancy,segmentProblem,rule:rule.reason,lastVacuum,lastMop,progress})),
     active:view.active && {id:view.active.id,roomId:view.active.roomId,name:view.active.name,mode:view.active.mode,stopRequested:view.active.stopRequested},
     queue:view.queue.map(({id,roomId,name,mode})=>({id,roomId,name,mode})),
     finish:view.route.finish,
@@ -552,7 +552,7 @@ async function mutate(action,value) {
     }
     case 'room': {
       const existing = data.rooms.find(room => room.id === value.id)
-      const room = readRoom({...value,pausedUntil:existing?.pausedUntil ?? null},existing?.id || randomUUID())
+      const room = readRoom({...value,icon:value.icon ?? existing?.icon,pausedUntil:existing?.pausedUntil ?? null},existing?.id || randomUUID())
       const map = currentMap()
       if (value.selectMap === true) {
         if (!map.known || (value.segmentMap ?? '') !== map.key || !map.segments.some(segment => segment.id === room.segment)) {
