@@ -15,6 +15,7 @@ let data
 try {data = JSON.parse(readFileSync(file,'utf8'))}
 catch (error) {if (error.code !== 'ENOENT') throw error; data = blank()}
 data.settings = {...defaults,...data.settings}
+data.scenes ??= []
 data.floorPlan ??= {image:'',shapes:[]}
 data.faults ??= []
 data.completedCounts ??= Object.fromEntries([...new Set(data.history.map(job=>job.vacuum))]
@@ -413,8 +414,15 @@ function readFloorPlan(value) {
   return {image:value.image,shapes}
 }
 
+function readScene(value,id) {
+  const name=text(value.name,100)
+  if (!name || !modes.includes(value.mode) || !Array.isArray(value.ids) || !value.ids.length || value.ids.length>255 ||
+      value.ids.some(room=>typeof room!=='string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(room))) throw new Error('Choose a scene name, mode and at least one room')
+  return {id,name,mode:value.mode,ids:[...new Set(value.ids)],groupRooms:value.groupRooms===true}
+}
+
 function configurationBackup() {
-  return {format:'smart-cleaning-config',version:1,settings:data.settings,rooms:data.rooms,floorPlan:data.floorPlan}
+  return {format:'smart-cleaning-config',version:1,settings:data.settings,rooms:data.rooms,floorPlan:data.floorPlan,scenes:data.scenes}
 }
 
 function restoreConfiguration(value) {
@@ -436,9 +444,19 @@ function restoreConfiguration(value) {
     return configured
   })
   const floorPlan=value.floorPlan ? readFloorPlan(value.floorPlan) : {image:'',shapes:[]}
+  const sceneIds=new Set()
+  const sceneBackup=value.scenes ?? []
+  if (!Array.isArray(sceneBackup) || sceneBackup.length>100) throw new Error('Invalid scene backup')
+  const scenes=sceneBackup.map(scene=>{
+    const id=scene.id
+    if (typeof id!=='string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id) || sceneIds.has(id)) throw new Error('Invalid scene backup')
+    sceneIds.add(id)
+    return readScene(scene,id)
+  })
   data.settings = settings
   data.rooms = rooms
   data.floorPlan = floorPlan
+  data.scenes = scenes
   data.activity = {}
   data.dockedAt = 0
   void refreshCatalog()
@@ -503,7 +521,7 @@ function summary(includePlan) {
   const stats = statistics(data.history)
   const cleaningHistory = roomCleaningHistory(data.history,now,timezone)
   const average = data.active && !data.active.members && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
-  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,map,segments:map.segments,availableModes:modes.filter(mode=>modeOption(mode)),
+  return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,scenes:data.scenes,map,segments:map.segments,availableModes:modes.filter(mode=>modeOption(mode)),
     floorPlan:includePlan ? data.floorPlan : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
     faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum).slice(0,50),
@@ -611,6 +629,26 @@ async function mutate(action,value) {
       updateTrackedSensors()
       log(data,'Room removed')
       break
+    }
+    case 'scene-save': {
+      const index=data.scenes.findIndex(scene=>scene.id===value.id)
+      if (value.id && index<0) throw new Error('Scene not found')
+      if (index<0 && data.scenes.length>=100) throw new Error('Scene limit reached')
+      const scene=readScene(value,data.scenes[index]?.id ?? randomUUID())
+      if (scene.ids.some(id=>!data.rooms.some(room=>room.id===id))) throw new Error('Room not found')
+      if (!modeOption(scene.mode)) throw new Error('Configure the selected cleaning mode in Settings')
+      if (index<0) data.scenes.push(scene)
+      else data.scenes[index]=scene
+      break
+    }
+    case 'scene-remove': {
+      data.scenes=data.scenes.filter(scene=>scene.id!==value.id)
+      break
+    }
+    case 'scene-run': {
+      const scene=data.scenes.find(scene=>scene.id===value.id)
+      if (!scene) throw new Error('Scene not found')
+      return mutate('queue',{ids:scene.ids,mode:scene.mode,preserveOrder:true,groupRooms:scene.groupRooms})
     }
     case 'queue-retry-default': {
       const job=data.history.find(job=>job.id===value.id)

@@ -309,9 +309,66 @@ function queueToolbar() {
     </div>
   </div>`
 }
+function cleaningScenes() {
+  const rooms=new Map(model.rooms.map(room=>[room.id,room]))
+  return `<section class="panel cleaning-scenes">
+    <div class="room-title"><h2>${t('Cleaning scenes')}</h2>${action('New scene','id="scene-new"','plus')}</div>
+    ${model.scenes.length ? `<div class="scene-grid">${model.scenes.map(scene=>{
+      const available=scene.ids.every(id=>rooms.has(id) && !rooms.get(id).segmentProblem) && model.availableModes.includes(scene.mode)
+      return `<article class="scene-card"><h3>${escape(scene.name)}</h3>
+        <p class="muted">${t(scene.mode)} · ${scene.ids.map(id=>rooms.has(id)?escape(rooms.get(id).name):t('Missing room')).join(' → ')}</p>
+        ${available?'':`<p class="warn">${t('Check the rooms and mode in this scene.')}</p>`}
+        <div class="actions">
+          ${action('Run scene',`class="primary" data-scene-run="${escape(scene.id)}" ${available?'':'disabled'}`,'robot')}
+          ${action('Edit',`data-scene-edit="${escape(scene.id)}"`,'settings')}
+        </div></article>`
+    }).join('')}</div>` : `<p class="muted">${t('Save a set of rooms and a cleaning mode to run it with one click.')}</p>`}
+    <dialog id="scene-editor" class="queue-order-dialog" aria-labelledby="scene-title"></dialog>
+  </section>`
+}
+
+function openScene(scene) {
+  const selected=scene?.ids ?? selectedRooms().map(room=>room.id)
+  const ids=[...new Set([...selected,...model.rooms.map(room=>room.id)])]
+  const choices=availableModes()
+  const selectedMode=scene?.mode ?? mode ?? (choices.includes('both')?'both':choices[0])
+  node('scene-editor').innerHTML=`<form id="scene-form" data-id="${escape(scene?.id)}">
+    <h2 id="scene-title">${t(scene?'Edit scene':'New scene')}</h2>
+    <div class="fields">
+    ${field('Scene name',input('name',scene?.name,'text','required maxlength="100"'))}
+    ${field('Cleaning mode',select('mode',choices,selectedMode))}
+    </div>
+    <strong>${t('Room cleaning order')}</strong>
+    <ol class="scene-rooms">${ids.map(id=>{
+      const room=model.rooms.find(room=>room.id===id)
+      if (!room) return ''
+      const name=escape(room.name)
+      const move=(direction,label,symbol)=>`<button type="button" class="queue-move" data-scene-move="${direction}"
+        aria-label="${t(label)} · ${name}">${symbol}</button>`
+      return `<li><div class="queue-order-row"><label><input name="rooms" type="checkbox" value="${escape(id)}"
+        ${selected.includes(id)?'checked':''}> ${name}</label>
+        <div class="actions">${move(-1,'Move up','↑')}${move(1,'Move down','↓')}</div></div></li>`
+    }).join('')}</ol>
+    ${checkbox('groupRooms',scene?.groupRooms ?? true,'Group rooms in a single robot job')}
+    <p class="warn" id="scene-error" role="status" hidden></p>
+    <div class="actions scene-form-actions">
+      <button class="primary">${icon('check')}${t('Save')}</button>
+      ${action('Cancel','id="scene-cancel"')}
+      ${scene?action('Remove',`data-scene-remove="${escape(scene.id)}"`):''}
+    </div></form>`
+  node('scene-editor').showModal()
+}
+function sceneError(message) {
+  const field=node('scene-error')
+  if (!field) return notify(message)
+  field.textContent=translate(message,language)
+  field.hidden=false
+}
+
 function overview() {
   return `${schedule()}
   ${setup()}
+  ${cleaningScenes()}
   ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
   <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
@@ -643,7 +700,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = node('queue-order')?.open || current==='widgets' || edit || node('floor-plan')?.dataset.loading || schedulePending.size || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const editing = node('scene-editor')?.open || node('queue-order')?.open || current==='widgets' || edit || node('floor-plan')?.dataset.loading || schedulePending.size || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   const roomForm=node('room-form')
   if (roomForm && model?.map && JSON.stringify(previous?.map) !== JSON.stringify(model.map)) {
     const {segment,segmentMap,selectMap}=roomForm.elements
@@ -661,7 +718,7 @@ async function refresh(force=false) {
   }
 }
 
-async function send(action,value,onSuccess=()=>{}) {
+async function send(action,value,onSuccess=()=>{},onError=notify) {
   if (sending) return
   sending = true
   try {
@@ -672,7 +729,7 @@ async function send(action,value,onSuccess=()=>{}) {
     notify('Saved')
     await refresh(true)
     render()
-  } catch (error) {notify(error.message)}
+  } catch (error) {onError(error.message)}
   finally {sending = false}
 }
 
@@ -715,6 +772,18 @@ document.addEventListener('click',event => {
   else if (button.dataset.removeSensor) changeSensors(button.dataset.removeSensor,true)
   else if (button.id==='sensor-add') changeSensors(node('sensor-pick').value.trim())
   else if (button.id==='suggest-modes') suggestModes()
+  else if (button.id==='scene-new') openScene()
+  else if (button.dataset.sceneEdit) openScene(model.scenes.find(scene=>scene.id===button.dataset.sceneEdit))
+  else if (button.dataset.sceneRun) void send('scene-run',{id:button.dataset.sceneRun})
+  else if (button.id==='scene-cancel') node('scene-editor').close()
+  else if (button.dataset.sceneRemove && confirm(translate('Delete this scene?',language))) {
+    void send('scene-remove',{id:button.dataset.sceneRemove},()=>node('scene-editor')?.close(),sceneError)
+  } else if (button.dataset.sceneMove) {
+    const row=button.closest('li')
+    if (button.dataset.sceneMove==='-1') row.previousElementSibling?.before(row)
+    else row.nextElementSibling?.after(row)
+    button.focus()
+  }
   else if (button.dataset.draftRoom) moveQueueDraft(button.dataset.draftRoom,Number(button.dataset.draftDirection))
   else if (button.id==='queue-order-cancel') node('queue-order').close()
   else if (button.id==='queue-order-confirm') {
@@ -770,7 +839,7 @@ document.addEventListener('change',({target}) => {
   } else if (target.id==='room-filter') {roomFilter=target.value;render()}
   else if (target.id==='result-filter') {resultFilter=target.value;render()}
   else if (target.id==='log-filter') {logFilter=target.value;render()}
-  else if (target.name==='mode' && current==='overview') mode=target.value
+  else if (target.name==='mode' && current==='overview' && !target.closest('#scene-form')) mode=target.value
 })
 
 document.addEventListener('keydown',event => {
@@ -817,6 +886,15 @@ document.addEventListener('submit',async event => {
     if (!confirm(translate('Restore replaces rooms and settings and pauses automation. History is kept.',language))) return
     try {await send('restore',JSON.parse(await file.text()),()=>{chosen.clear();resetPlan()})}
     catch {notify('Unsupported Smart Cleaning backup')}
+    return
+  }
+  if (form.id==='scene-form') {
+    event.preventDefault()
+    const fields=new FormData(form)
+    const ids=fields.getAll('rooms')
+    if (!ids.length) return sceneError('Choose a scene name, mode and at least one room')
+    void send('scene-save',{id:form.dataset.id,name:fields.get('name'),mode:fields.get('mode'),ids,groupRooms:fields.has('groupRooms')},
+      ()=>node('scene-editor')?.close(),sceneError)
     return
   }
   if (!['settings-form','room-form'].includes(form.id)) return

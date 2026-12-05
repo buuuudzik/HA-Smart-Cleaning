@@ -176,3 +176,10 @@ li {padding:.3rem}
 .room-job-waiting strong {display:flex;align-items:center;gap:.4rem}
 .room-job-active p {margin:0}
 .queue-group {display:flex;align-items:center;gap:.45rem;margin-bottom:.3rem}
+.cleaning-scenes .room-title h2 {margin:0}
+.cleaning-scenes > p {margin:0}
+.scene-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:.6rem}
+.scene-card {background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.65rem}
+.scene-card p {margin-bottom:.55rem;overflow-wrap:anywhere}
+.scene-rooms label {display:flex;align-items:center;gap:.45rem}
+.scene-form-actions {margin-top:.65rem}

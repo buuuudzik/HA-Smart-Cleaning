@@ -25,6 +25,10 @@ For transitional rooms such as hallways, turn on **Allow cleaning during short p
 
 Selecting several rooms opens an order review. Keep **Group rooms in a single robot job** enabled to send consecutive rooms with matching mode and settings together. Dreame decides when it needs the dock. Group completion is recorded for each room when reported, with the total cycle duration kept separately from individual-room averages.
 
+## Cleaning scenes
+
+In **Overview → Cleaning scenes**, create a named preset with a cleaning mode, ordered rooms and optional grouping. Run it from the same section to add its rooms to the queue. Scenes are included in configuration backups.
+
 ## Dreame segments and floor plan
 
 In the room editor, select a room from the active Dreame map. If the integration exposes no map list, the numeric segment field is available. If a previously selected segment disappears or the robot switches maps, Smart Cleaning flags the assignment and blocks new tasks for it until corrected. The app verifies the segment again before sending a cleaning command.
