@@ -46,6 +46,10 @@ export function createHomeAssistant({token, core = 'http://supervisor/core', Soc
           try {
             await Promise.all(['state_changed', ...commandEvents].map(event_type =>
               call('subscribe_events', {event_type})))
+            // Older Home Assistant sessions may restrict access to service-call events.
+            await call('subscribe_events',{event_type:'call_service'}).catch(error=>{
+              if (!error.haRejected) throw error
+            })
             const [states, config] = await Promise.all([call('get_states'), call('get_config')])
             if (stopped || current !== socket || current.readyState !== 1) return
             clearTimeout(watchdog)

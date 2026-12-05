@@ -1,4 +1,7 @@
 const translations = {
+  'Completion inferred from cleaning time and robot status':['Uznano za ukończone na podstawie czasu pracy i stanu robota','Aus Reinigungszeit und Roboterstatus als abgeschlossen gewertet'],
+  'Cleaning was interrupted':['Sprzątanie przerwane','Reinigung unterbrochen'],
+  'Previous average':['Wcześniejsza średnia','Bisheriger Durchschnitt'],
   'For standard accounts, add the following entry to Home Assistant configuration.yaml and restart Home Assistant Core.':['Dla zwykłych kont dodaj poniższy wpis do configuration.yaml i zrestartuj Home Assistant Core.','Für Standardkonten den folgenden Eintrag zu configuration.yaml hinzufügen und Home Assistant Core neu starten.'],
   'Administrator-only dashboard cards':['Widżety tylko dla administratorów','Dashboard-Karten nur für Administratoren'],
   "This cleaning result cannot be confirmed":["Nie można potwierdzić tego wyniku sprzątania", "Dieses Reinigungsergebnis kann nicht bestätigt werden"],
@@ -332,7 +335,7 @@ const translations = {
   'Add rooms and rules':['Dodaj pokoje i reguły','Räume und Regeln hinzufügen'],
   'Use the Dreame map segment ID for each room. Choose presence sensors, a minimum occupied and vacant time, and the room priority.':['Użyj identyfikatora segmentu mapy Dreame dla każdego pokoju. Wybierz czujniki, minimalny czas obecności i nieobecności oraz priorytet.','Verwende die Dreame-Segment-ID je Raum. Wähle Präsenzsensoren, Mindestzeiten und Priorität.'],
   'Run and review':['Uruchom i sprawdź','Starten und auswerten'],
-  'Queue multiple rooms from Overview. Smart Cleaning sends one room at a time. History shows outcomes, and averages use confirmed runs only.':['Dodaj kilka pokojów do kolejki w Przeglądzie. Smart Cleaning wysyła robota do jednego pokoju na raz. W historii znajdziesz wyniki, a średnie uwzględniają potwierdzone cykle.','Reihe mehrere Räume in der Übersicht ein. Smart Cleaning sendet jeweils einen Raum. Der Verlauf zeigt Ergebnisse; Mittelwerte stammen aus bestätigten Aufgaben.'],
+  'Queue multiple rooms from Overview. Smart Cleaning sends one room at a time. History shows outcomes, and averages use completed runs with a measured duration.':['Dodaj kilka pokojów do kolejki w Przeglądzie. Smart Cleaning wysyła robota do jednego pokoju na raz. W historii znajdziesz wyniki, a średnie uwzględniają ukończone zadania ze zmierzonym czasem.','Reihe mehrere Räume in der Übersicht ein. Smart Cleaning sendet jeweils einen Raum. Der Verlauf zeigt Ergebnisse; Mittelwerte stammen aus abgeschlossenen Aufgaben mit gemessener Dauer.'],
   'Add a room to get started.':['Dodaj pierwszy pokój.','Füge den ersten Raum hinzu.'],
   'Saved':['Zapisano','Gespeichert'],
   'Dreame completion event':['Zdarzenie zakończenia z Dreame','Dreame-Abschlussereignis'],

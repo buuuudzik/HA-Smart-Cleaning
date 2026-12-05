@@ -237,13 +237,42 @@ export function progress(data, state, now) {
     job.startedAt ||= now
     job.runningAt ||= now
     job.stoppedAt = 0
+    job.paused = false
   } else {
     if (job.runningAt) job.runningMs = (job.runningMs || 0) + Math.max(0,now-job.runningAt)
     job.runningAt = 0
+    if (job.startedAt && state === 'paused') job.paused = true
+    if (job.startedAt && (!state || ['unknown','unavailable'].includes(state))) job.observationGap = true
     if (state === 'error') finish(data,job.startedAt ? 'partial' : 'failed','Robot reported an error',now)
     else if (ready.has(state) && job.startedAt) job.stoppedAt ||= now
     else job.stoppedAt = 0
   }
+}
+
+export function vacuumInterrupted(job,event) {
+  if (!job?.segmentRequested || event.domain !== 'vacuum' ||
+      !['stop','return_to_base'].includes(event.service)) return false
+  const ids = event.service_data?.entity_id
+  return ids === job.vacuum || ids === 'all' || (Array.isArray(ids) && ids.includes(job.vacuum))
+}
+
+export function settleStoppedJob(data,now) {
+  const job = data.active
+  if (!job?.stoppedAt || now-job.stoppedAt < minute) return false
+  const end = job.stoppedAt
+  if (job.stopRequested || job.paused) {
+    finish(data,'partial','Cleaning was interrupted',end)
+  } else if (job.reportedFault) {
+    finish(data,'partial','Robot reported an error',end)
+  } else if (job.startedAt && !job.members && !job.observationGap && job.runningMs >= 3*minute) {
+    const matching = data.history.filter(entry => entry.vacuum === job.vacuum &&
+      entry.roomId === job.roomId && entry.mode === job.mode)
+    job.priorAverage = statistics(matching)[0]?.average || undefined
+    finish(data,'completed','Completion inferred from cleaning time and robot status',end)
+  } else {
+    finish(data,'unverified','Robot stopped without a completion event',end)
+  }
+  return true
 }
 
 export function completion(data, event, now) {
@@ -389,9 +418,12 @@ export function recordFault(data, event, now) {
   const category = event.low_water !== undefined ? waterLabel : faultLabels.get(numeric)
   const label = category ?? (detail || 'Robot reported an error')
   const id = category ?? (event.low_water === undefined ? String(code ?? detail) : 'low_water:'+String(code ?? detail))
+  const job = data.active
+  const marked = job?.vacuum === vacuum && job.segmentRequested && !job.reportedFault
+  if (marked) job.reportedFault = true
   const prior = data.faults.find(item=>item.vacuum===vacuum && item.id===id)
   const count = data.completedCounts[vacuum] ?? 0
-  if (prior && now-prior.at < 30_000 && prior.completed===count) return
+  if (prior && now-prior.at < 30_000 && prior.completed===count) return marked || undefined
   data.faults.unshift({vacuum,id,label,detail,code,at:now,completed:count})
   data.faults.length = Math.min(1000,data.faults.length)
   log(data,label,detail || String(code ?? ''),'warn',now)

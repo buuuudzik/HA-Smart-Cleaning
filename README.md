@@ -19,7 +19,7 @@ Smart Cleaning is a Home Assistant app for scheduling Dreame room cleaning direc
 
 The room display name is freely editable. You can also save the name shown on the Dreame map for reference. The numeric **Map segment ID** selects the physical room when Smart Cleaning calls Dreame.
 
-In **Overview**, set the automation switch and time window. Room progress bars show the remaining occupied time, vacancy wait and minimum interval between attempts. For a running job, the estimated time remaining uses the average of confirmed runs for that room and cleaning mode when there is enough data for an estimate.
+In **Overview**, set the automation switch and time window. Room progress bars show the remaining occupied time, vacancy wait and minimum interval between attempts. For a running job, the estimated time remaining uses the average of completed runs for that room and cleaning mode when there is enough data for an estimate.
 
 For transitional rooms such as hallways, turn on **Allow cleaning during short presence** in the room editor. Signals still count toward occupied time. A signal shorter than the configured threshold (60 seconds by default) does not block automatic cleaning or reset the vacancy timer. Once the signal reaches the threshold, it blocks new automatic jobs for the room. The filter uses the duration of Home Assistant's sensor signal.
 
@@ -35,7 +35,7 @@ In the room editor, select a room from the active Dreame map. If the integration
 
 If Home Assistant does not expose Dreame's segment-cleaning action, Smart Cleaning can use **Clean area** when the segment is mapped to a dedicated Home Assistant area. This action does not support per-task water level or pass overrides. For a suction override, Smart Cleaning can temporarily set a supported fan-speed control or suction select and restore the previous level when the robot is ready again.
 
-In **Floor plan**, upload or paste a background photo, select a room, mark its corners and close its outline. Save the plan when you finish. The plan is included in configuration backups and is separate from the robot's navigation map. Numbered arrows show the order of assigned jobs and currently eligible automatic candidates. Estimated finish times use the room and mode's confirmed historical average and include the configured dock wait between rooms. Automatic candidates and estimates can change as conditions change.
+In **Floor plan**, upload or paste a background photo, select a room, mark its corners and close its outline. Save the plan when you finish. The plan is included in configuration backups and is separate from the robot's navigation map. Numbered arrows show the order of assigned jobs and currently eligible automatic candidates. Estimated finish times use the room and mode's historical average for completed runs and include the configured dock wait between rooms. Automatic candidates and estimates can change as conditions change.
 
 ## Robot faults
 
@@ -83,6 +83,8 @@ For example, set the kitchen to priority 90, 15 minutes of use, 10 minutes vacan
 | Partial | The assigned room was skipped, a return was requested before completion, or the task started and then failed or timed out. |
 | Unverified | The robot provided insufficient feedback. If it started and stopped without a completion event, use the actions in History to confirm what you observed for each room. |
 | Failed | Preparation failed, or the robot reported an error before cleaning started. |
+
+For single-room runs without a completion event, Smart Cleaning records a successful result after at least three minutes in the cleaning state and one minute in a ready state. Observed faults, interruptions and gaps in monitoring prevent this inference. History labels inferred results and shows the previous average for the same room and mode when available. Grouped runs still need room-level confirmation when the robot does not report completion.
 
 The room card shows average duration and sample count per cleaning mode. Active jobs show elapsed time and estimated remaining time as soon as matching measurements are available. Estimates for grouped jobs sum the room averages. Grouped runs are excluded from room averages because the robot does not report individual room durations.
 

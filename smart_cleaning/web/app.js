@@ -568,7 +568,7 @@ function history() {
   } else {
     content = filter + table(['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
       .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter))
-      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+confirmCleaningActions(item)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
+      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.priorAverage ? `<br><small>${t('Previous average')} · ${duration(item.priorAverage)}</small>` : '')+confirmCleaningActions(item)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
   }
   return tabs+`<section class="panel">${content}</section>`
 }
@@ -658,7 +658,7 @@ function guide() {
   return [
     ['Connect Dreame','In Settings, select the vacuum and its cleaning mode select entity. Map each mode to the exact option exposed by Home Assistant.'],
     ['Add rooms and rules','Use the Dreame map segment ID for each room. Choose presence sensors, a minimum occupied and vacant time, and the room priority.'],
-    ['Run and review','Queue multiple rooms from Overview. Smart Cleaning sends one room at a time. History shows outcomes, and averages use confirmed runs only.'],
+    ['Run and review','Queue multiple rooms from Overview. Smart Cleaning sends one room at a time. History shows outcomes, and averages use completed runs with a measured duration.'],
   ].map(([title,details]) => `<section class="panel"><h2>${t(title)}</h2><p>${t(details)}</p></section>`).join('')
 }
 

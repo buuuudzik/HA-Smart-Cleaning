@@ -336,3 +336,54 @@ test('manual confirmation records the observed mode and original completion time
   assert.equal(jobEstimate({...job,mode:'both'},stats),0)
   assert.equal(jobEstimate({...job,members:[job,{roomId:'hall'}]},stats),0)
 })
+
+test('three measured cleaning minutes count after a stable stop and preserve the previous room average',async()=>{
+  const {settleStoppedJob,roomCleaningHistory}=await import('../smart_cleaning/model.mjs')
+  const data=blank()
+  const vacuum='vacuum.robot'
+  const room={id:'kitchen',name:'Kitchen',segment:3}
+  data.history.push({roomId:room.id,name:room.name,vacuum,mode:'vacuum',outcome:'completed',duration:8*minute,finishedAt:minute})
+  data.active={...makeJob(room,'vacuum','manual',vacuum,2*minute),segmentRequested:true}
+  progress(data,'cleaning',2*minute)
+  progress(data,'returning',5*minute)
+  assert.equal(settleStoppedJob(data,6*minute),false)
+  progress(data,'docked',6*minute)
+  assert.equal(settleStoppedJob(data,7*minute-1),false)
+  assert.equal(settleStoppedJob(data,7*minute),true)
+  const result=data.history[0]
+  assert.equal(result.outcome,'completed')
+  assert.equal(result.reason,'Completion inferred from cleaning time and robot status')
+  assert.equal(result.duration,3*minute)
+  assert.equal(result.priorAverage,8*minute)
+  assert.equal(roomCleaningHistory(data.history,7*minute,'UTC').get(room.id).lastVacuum,6*minute)
+  assert.equal(statistics(data.history)[0].samples,2)
+})
+
+test('fallback preserves uncertainty for short, grouped, interrupted or discontinuously observed runs',async()=>{
+  const {settleStoppedJob,recordFault,vacuumInterrupted}=await import('../smart_cleaning/model.mjs')
+  const vacuum='vacuum.robot'
+  const stop={domain:'vacuum',service:'return_to_base',service_data:{entity_id:['vacuum.other',vacuum]}}
+  for (const [scenario,outcome] of [
+    ['short','unverified'],['group','unverified'],['unavailable','unverified'],
+    ['pause','partial'],['external stop','partial'],['fault','partial'],
+  ]) {
+    const data={...blank(),completedCounts:{},faults:[]}
+    const room={id:'kitchen',name:'Kitchen',segment:3}
+    const job=makeJob(room,'vacuum','manual',vacuum,minute)
+    data.active={...job,segmentRequested:true}
+    progress(data,'cleaning',minute)
+    if (scenario==='group') data.active.members=[job,makeJob({id:'hall',name:'Hall',segment:4},'vacuum','manual',vacuum,minute)]
+    if (scenario==='unavailable') progress(data,'unavailable',5*minute)
+    if (scenario==='pause') progress(data,'paused',5*minute)
+    if (scenario==='external stop') {
+      assert.equal(vacuumInterrupted(data.active,stop),true)
+      assert.equal(vacuumInterrupted(data.active,{...stop,service_data:{entity_id:'vacuum.other'}}),false)
+      data.active.stopRequested=true
+    }
+    if (scenario==='fault') recordFault(data,{entity_id:vacuum,error:'Tank full',code:86},5*minute)
+    progress(data,'idle',scenario==='short'?4*minute-1:5*minute)
+    assert.equal(settleStoppedJob(data,6*minute),true)
+    assert.equal(data.history[0].outcome,outcome,scenario)
+    assert.equal(statistics(data.history)[0].samples,0,scenario)
+  }
+})

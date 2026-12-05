@@ -5,7 +5,7 @@ import {chmodSync,lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFi
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -67,7 +67,10 @@ function suspendJobTiming(now) {
     data.active.runningMs = (data.active.runningMs || 0) + Math.max(0,now-data.active.runningAt)
     data.active.runningAt = 0
   }
-  if (data.active) data.active.stoppedAt = 0
+  if (data.active) {
+    if (data.active.startedAt) data.active.observationGap = true
+    data.active.stoppedAt = 0
+  }
 }
 suspendJobTiming(Math.min(Date.now(),data.active?.observedAt || 0))
 ha.connect({
@@ -101,6 +104,15 @@ ha.connect({
   event(event) {
     const {entity_id:id,new_state:next} = event.data
     const now = Date.now()
+    if (event.event_type === 'call_service') {
+      const job = data.active
+      const firedAt = Date.parse(event.time_fired)
+      if (vacuumInterrupted(job,event.data) && (!Number.isFinite(firedAt) || firedAt >= job.sentAt)) {
+        job.stopRequested = true
+        save()
+      }
+      return
+    }
     if (event.event_type === 'dreame_vacuum_task_status') {
       const firedAt = Date.parse(event.time_fired)
       if (data.active?.vacuum === id && (!Number.isFinite(firedAt) || firedAt >= data.active.sentAt)) {
@@ -323,8 +335,7 @@ function evaluate() {
     if (!active.startedAt && now-active.sentAt >= 3*minute) {
       finish(data,active.segmentRequested ? 'unverified' : 'failed',active.dispatchError || 'No confirmed cleaning start',now)
       save()
-    } else if (active.stoppedAt && now-active.stoppedAt >= minute) {
-      finish(data,active.stopRequested ? 'partial' : 'unverified','Robot stopped without a completion event',now)
+    } else if (settleStoppedJob(data,now)) {
       save()
     } else if (now-active.sentAt >= settings.timeout*minute) {
       finish(data,active.startedAt ? 'partial' : 'unverified','Monitoring timeout',now)
