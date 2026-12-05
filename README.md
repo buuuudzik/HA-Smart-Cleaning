@@ -21,6 +21,8 @@ The room display name is freely editable. You can also save the name shown on th
 
 In **Overview**, set the automation switch and time window. Room progress bars show the remaining occupied time, vacancy wait and minimum interval between attempts. For a running job, the estimated time remaining uses the average of confirmed runs for that room and cleaning mode when there is enough data for an estimate.
 
+For transitional rooms such as hallways, turn on **Allow cleaning during short presence** in the room editor. Signals still count toward occupied time. A signal shorter than the configured threshold (60 seconds by default) does not block automatic cleaning or reset the vacancy timer. Once the signal reaches the threshold, it blocks new automatic jobs for the room. The filter uses the duration of Home Assistant's sensor signal.
+
 ## Dreame segments and floor plan
 
 In the room editor, select a room from the active Dreame map. If the integration exposes no map list, the numeric segment field is available. If a previously selected segment disappears or the robot switches maps, Smart Cleaning flags the assignment and blocks new tasks for it until corrected. The app verifies the segment again before sending a cleaning command.

@@ -161,6 +161,9 @@ function roomEditor() {
     <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
     ${explain('sensors','Motion or presence sensors',input('sensors',room.sensors,'text','maxlength="2000"'),'Presence sensors help',true)}
     ${explain('picker','Add sensor',`<input id="sensor-pick" list="presence-options" autocomplete="off"><datalist id="presence-options">${entityOptions('binary_sensor')}${entityOptions('switch')}</datalist>`,'Add sensor help',true)}
+    <div class="room-field">${checkbox('ignoreShortPresence',room.ignoreShortPresence,'Allow cleaning during short presence').replace('<input ','<input aria-describedby="room-help-short-presence" ')}
+    <small id="room-help-short-presence">${t('Short presence help')}</small></div>
+    ${explain('threshold','Minimum presence signal (sec)',input('shortPresenceSeconds',room.shortPresenceSeconds ?? model.roomDefaults.shortPresenceSeconds,'number','required min="1" max="3600"'),'Presence threshold help')}
     ${explain('mode','Cleaning mode',select('mode',modes,room.mode),'Room mode help')}
     ${explain('priority','Priority',number('priority',0,100),'Room priority help')}
     ${explain('activity','Occupied time before cleaning (min)',number('activity',0,1440),'Room activity help')}
@@ -435,7 +438,7 @@ document.addEventListener('submit',async event => {
   event.preventDefault()
   const value=Object.fromEntries(new FormData(form))
   value.enabled=form.elements.enabled.checked
-  if (form.id==='room-form') void send('room',{...value,selectMap:value.selectMap==='yes',id:edit.id},()=>{edit=null})
+  if (form.id==='room-form') void send('room',{...value,ignoreShortPresence:form.elements.ignoreShortPresence.checked,selectMap:value.selectMap==='yes',id:edit.id},()=>{edit=null})
   else if (form.id==='schedule-form') {
     if (value.enabled && (!model.settings.vacuum || !model.settings.modeEntity || !modes.some(key=>model.settings[key+'Option']))) {
       notify('Configure the robot and cleaning mode first')

@@ -8,7 +8,7 @@ export const defaults = {
 }
 export const roomDefaults = {
   name:'', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
-  activity:15, vacant:10, interval:24,
+  activity:15, vacant:10, interval:24, ignoreShortPresence:false, shortPresenceSeconds:60,
 }
 export const minute = 60_000
 export const ready = new Set(['docked','idle'])
@@ -50,6 +50,17 @@ export function doorOpen(room,states) {
   return !room.door || states.get(room.door)?.state === 'on'
 }
 
+function shortPresenceLimit(room) {
+  return (room.shortPresenceSeconds ?? roomDefaults.shortPresenceSeconds)*1000
+}
+
+export function automationPresence(room,states,observed,now) {
+  const occupancy = presence(room,states)
+  if (occupancy === 'occupied' && room.ignoreShortPresence && observed?.occupancy === 'occupied' &&
+      observed.occupiedAt && now-observed.occupiedAt < shortPresenceLimit(room)) return 'vacant'
+  return occupancy
+}
+
 export function roomProgress(room, observed, now) {
   const meter = (elapsed,target) => ({elapsed:Math.min(Math.max(0,elapsed),target),target})
   return {
@@ -66,7 +77,7 @@ export function rule(data, room, states, now, zone) {
   if (room.segment === null) return {reason:'Set a Dreame segment ID'}
   if (!doorOpen(room,states)) return {reason:'Waiting for the door to open'}
   if (!inWindow(now,zone,data.settings.start,data.settings.end)) return {reason:'Outside cleaning hours'}
-  const occupancy = presence(room,states)
+  const occupancy = automationPresence(room,states,observed,now)
   if (occupancy !== 'vacant') return {reason:occupancy === 'occupied' ? 'Motion or presence detected' : 'Presence data unavailable'}
   if (!observed?.vacantAt || progress.vacancy.elapsed < progress.vacancy.target) return {reason:'Waiting for the room to stay empty'}
   if (progress.activity.elapsed < progress.activity.target) return {reason:'Waiting for more room use'}
@@ -79,8 +90,15 @@ export function observe(data, states, now) {
     const occupancy = presence(room,states)
     const stats = data.activity[room.id] ??= {ms:0,vacantAt:0,lastAttempt:0}
     if (stats.occupancy === 'occupied' && stats.since) stats.ms += Math.max(0,now-stats.since)
+    if (occupancy !== stats.occupancy && occupancy === 'occupied') stats.occupiedAt = now
+    const short = room.ignoreShortPresence && stats.occupiedAt && now-stats.occupiedAt < shortPresenceLimit(room)
+    if (occupancy === 'unknown' || (occupancy === 'occupied' && !short)) stats.vacantAt = 0
+    if (occupancy === 'vacant' && stats.occupancy !== 'vacant') {
+      if (!short) stats.vacantAt = now
+      else stats.vacantAt ||= now
+    }
+    if (occupancy !== 'occupied') stats.occupiedAt = 0
     stats.since = now
-    if (occupancy !== stats.occupancy) stats.vacantAt = occupancy === 'vacant' ? now : 0
     stats.occupancy = occupancy
   }
 }

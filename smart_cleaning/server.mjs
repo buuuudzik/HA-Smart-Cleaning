@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, rule, roomProgress, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -41,6 +41,7 @@ function save() {
 function suspendObservation(now) {
   for (const activity of Object.values(data.activity)) {
     activity.since = 0
+    activity.occupiedAt = 0
     activity.vacantAt = 0
     activity.occupancy = 'unknown'
   }
@@ -162,7 +163,7 @@ async function dispatch(job, now) {
     }
     const problem = segmentProblem(room,map)
     if (problem) throw new Error(problem)
-    if (job.source === 'auto' && (!room || presence(room,current) !== 'vacant' || !doorOpen(room,current))) {
+    if (job.source === 'auto' && (!room || automationPresence(room,current,data.activity[room.id],Date.now()) !== 'vacant' || !doorOpen(room,current))) {
       throw new Error('The room is no longer vacant')
     }
     if (!connected || data.active !== active) return
@@ -271,6 +272,8 @@ function readRoom(value,id) {
       .map(id => entity(id,id.startsWith('switch.') ? 'switch' : 'binary_sensor')).join(', '),
     door:entity(value.door ?? '','binary_sensor'),
     enabled:value.enabled === true, mode:value.mode, priority:bounded(value.priority,0,100),
+    ignoreShortPresence:value.ignoreShortPresence === true,
+    shortPresenceSeconds:bounded(value.shortPresenceSeconds ?? roomDefaults.shortPresenceSeconds,1,3600),
     activity:bounded(value.activity,0,1440),vacant:bounded(value.vacant,0,1440),interval:bounded(value.interval,1,720),
   }
   if (!room.name || !modes.includes(room.mode) || (room.enabled && !room.sensors)) throw new Error('Enter a room name, mode and presence sensors for automation')
@@ -435,6 +438,10 @@ async function mutate(action,value) {
       if (room.segment !== null && data.rooms.some(other => other.segment === room.segment && other.id !== room.id)) throw new Error('This segment already belongs to a room')
       if (existing) {
         if (existing.sensors !== room.sensors) delete data.activity[room.id]
+        else if (existing.ignoreShortPresence !== room.ignoreShortPresence || existing.shortPresenceSeconds !== room.shortPresenceSeconds) {
+          const prior = data.activity[room.id]
+          if (prior) data.activity[room.id] = {ms:prior.ms,lastAttempt:prior.lastAttempt,vacantAt:0}
+        }
         Object.assign(existing,room)
       } else data.rooms.push(room)
       updateTrackedSensors()

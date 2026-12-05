@@ -161,3 +161,34 @@ test('native vacuum segment lookup splits Dreame composite identifiers and avoid
   assert.equal(nativeDreameMap(multiple,entity).known,false)
   assert.deepEqual(nativeDreameMap(multiple,{...entity,attributes:{selected_map_index:2}}).segments,[{id:2,name:'studio'}])
 })
+
+test('short presence counts in both rooms but blocks only where the filter is off', () => {
+  const data = blank()
+  Object.assign(data.settings,{enabled:true,start:'00:00',end:'00:00'})
+  const filtered={...roomDefaults,id:'hall',segment:1,sensors:'binary_sensor.motion',ignoreShortPresence:true,enabled:true,activity:0,vacant:1}
+  const normal={...filtered,id:'room',ignoreShortPresence:false}
+  data.rooms=[filtered,normal]
+  const motion={state:'off'}
+  const states=new Map([['binary_sensor.motion',motion]])
+  observe(data,states,minute)
+  motion.state='on'
+  observe(data,states,2*minute)
+  assert.equal(rule(data,filtered,states,2*minute,'UTC').reason,'Ready')
+  assert.equal(rule(data,normal,states,2*minute,'UTC').reason,'Motion or presence detected')
+  motion.state='off'
+  observe(data,states,2*minute+59_000)
+  assert.equal(data.activity.hall.ms,59_000)
+  assert.equal(data.activity.room.ms,59_000)
+  assert.equal(data.activity.hall.vacantAt,minute)
+  assert.equal(rule(data,filtered,states,2*minute+59_000,'UTC').reason,'Ready')
+  motion.state='on'
+  observe(data,states,3*minute)
+  observe(data,states,3*minute+30_000)
+  assert.equal(data.activity.hall.ms,89_000)
+  observe(data,states,4*minute)
+  assert.equal(rule(data,filtered,states,4*minute,'UTC').reason,'Motion or presence detected')
+  motion.state='off'
+  observe(data,states,4*minute)
+  assert.equal(data.activity.hall.ms,119_000)
+  assert.equal(data.activity.hall.vacantAt,4*minute)
+})
