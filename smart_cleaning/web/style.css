@@ -126,3 +126,5 @@ li {padding:.3rem}
 .overview-switch input[role=switch]:checked {background:var(--accent);border-color:var(--accent);justify-items:end}
 .overview-switch input[role=switch]:checked::before {margin-inline:0 .14rem}
 .overview-hours input {padding:.25rem .4rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.room-cleaning-summary {border-top:1px solid var(--line);padding-top:.6rem}
+.room-cleaning-summary dd {white-space:nowrap;font-variant-numeric:tabular-nums}

@@ -157,6 +157,14 @@ async function changeSchedule(control) {
   }
 }
 
+function timeSince(timestamp) {
+  if (!timestamp) return '—'
+  const minutes=Math.floor(Math.max(0,Date.now()-timestamp)/60000)
+  const hours=Math.floor(minutes/60), days=Math.floor(hours/24)
+  const value=days || hours || minutes
+  return new Intl.NumberFormat(language,{style:'unit',unit:days?'day':hours?'hour':'minute'}).format(value)
+}
+
 function roomCard(room,pick) {
   const segmentLabel = !pick || room.segmentProblem
     ? room.segment === null ? t('Set a Dreame segment ID') : t('Map segment ID')+' #'+room.segment
@@ -170,7 +178,9 @@ function roomCard(room,pick) {
     ${mapLabel ? `<small>${mapLabel}</small>` : ''}
     <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>
       meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed)).join('')}</div>
-    <dl>
+    <dl class="room-cleaning-summary">
+    <div><dt>${t('Cleanings today')}</dt><dd><strong>${room.cleanedToday ?? 0}</strong></dd></div>
+    <div><dt>${t('Since last cleaning')}</dt><dd data-last-cleaning="${room.lastCleaning ?? 0}" title="${date(room.lastCleaning)}">${escape(timeSince(room.lastCleaning))}</dd></div>
     <div><dt>${t('Last vacuumed')}</dt><dd>${date(room.lastVacuum)}</dd></div>
     <div><dt>${t('Last mopped')}</dt><dd>${date(room.lastMop)}</dd></div></dl>
     ${pick?'':`<div class="actions">${action('Edit','data-edit="'+room.id+'"','settings')}${action('Remove','data-remove="'+room.id+'"')}</div>`}</article>`
@@ -485,7 +495,13 @@ async function refresh(force=false) {
     node('segment-source').innerHTML=segmentMessage()
   }
   if (force || !previous || (!editing && (changed || JSON.stringify(previous) !== JSON.stringify(model) || (current==='queue' && model?.active)))) render()
-  else if (node('connection').dataset.online !== String(online)) header()
+  else {
+    if (node('connection').dataset.online !== String(online)) header()
+    for (const field of node('view').querySelectorAll('[data-last-cleaning]')) {
+      const elapsed=timeSince(Number(field.dataset.lastCleaning))
+      if (field.textContent!==elapsed) field.textContent=elapsed
+    }
+  }
 }
 
 async function send(action,value,onSuccess=()=>{}) {

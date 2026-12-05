@@ -193,6 +193,22 @@ export function completion(data, event, now) {
   }
 }
 
+export function roomCleaningHistory(history, now, zone) {
+  const format = new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})
+  const today = format.format(now)
+  const rooms = new Map()
+  for (const job of history) {
+    if (job.outcome !== 'completed') continue
+    const room=rooms.get(job.roomId) ?? {cleanedToday:0,lastCleaning:0,lastVacuum:0,lastMop:0}
+    room.lastCleaning=Math.max(room.lastCleaning,job.finishedAt)
+    if (job.mode !== 'mop') room.lastVacuum=Math.max(room.lastVacuum,job.finishedAt)
+    if (job.mode !== 'vacuum') room.lastMop=Math.max(room.lastMop,job.finishedAt)
+    if (now-job.finishedAt <= 26*60*minute && format.format(job.finishedAt) === today) room.cleanedToday++
+    rooms.set(job.roomId,room)
+  }
+  return rooms
+}
+
 export function statistics(history) {
   const result = new Map()
   for (const job of history) {

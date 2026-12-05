@@ -231,3 +231,14 @@ test('resuming a room preserves verified vacancy, rebases on a later off transit
   resumeObservation(data,states,14*minute)
   assert.equal(data.activity.hall.vacantAt,14*minute)
 })
+
+test('room cleaning indicators use confirmed jobs and the Home Assistant day boundary', async () => {
+  const {roomCleaningHistory}=await import('../smart_cleaning/model.mjs')
+  const now=Date.parse('2026-01-03T00:15:00Z')
+  const completed=(finishedAt,mode)=>({roomId:'hall',outcome:'completed',finishedAt:Date.parse(finishedAt),mode})
+  const vacuum=completed('2026-01-02T22:45:00Z','vacuum')
+  const mop=completed('2026-01-02T23:15:00Z','mop')
+  const partial={...completed('2026-01-03T00:00:00Z','both'),outcome:'partial'}
+  const result=roomCleaningHistory([partial,mop,vacuum],now,'Europe/Warsaw')
+  assert.deepEqual(result.get('hall'),{cleanedToday:1,lastCleaning:mop.finishedAt,lastVacuum:vacuum.finishedAt,lastMop:mop.finishedAt})
+})

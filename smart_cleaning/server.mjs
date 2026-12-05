@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, rule, roomProgress, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, rule, roomProgress, roomCleaningHistory, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -395,6 +395,7 @@ function summary(includePlan) {
   const now = Date.now()
   const map = currentMap()
   const stats = statistics(data.history)
+  const cleaningHistory = roomCleaningHistory(data.history,now,timezone)
   const average = data.active && stats.find(row => row.roomId === data.active.roomId && row.mode === data.active.mode)?.average
   return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,map,segments:map.segments,
     floorPlan:includePlan ? data.floorPlan : undefined,
@@ -405,8 +406,7 @@ function summary(includePlan) {
       occupancy:presence(room,states),
       progress:roomProgress(room,data.activity[room.id],now),
       segmentProblem:segmentProblem(room,map),rule:roomRule(room,map,now),
-      lastVacuum:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'mop')?.finishedAt,
-      lastMop:data.history.find(job => job.roomId === room.id && job.outcome === 'completed' && job.mode !== 'vacuum')?.finishedAt,
+      ...cleaningHistory.get(room.id),
     })),
     history:data.history.slice(0,200),logs:data.logs,stats,
     entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select|switch)\./.test(item.entity_id))
