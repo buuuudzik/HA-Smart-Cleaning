@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, quietLimit, nativeSuctionControl, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -134,6 +134,34 @@ function modeOption(mode) {
   return data.settings[mode+'Option']
 }
 
+let suctionRetryAt=0
+function setSuction(control,level) {
+  return control.domain==='select'
+    ? call('select','select_option',{entity_id:control.id,option:level})
+    : call('vacuum','set_fan_speed',{entity_id:control.id,fan_speed:level})
+}
+function suctionValue(control,values) {
+  const state=values.get(control.id)
+  return control.domain==='select' ? state?.state : state?.attributes?.fan_speed
+}
+async function restoreSuction(now) {
+  const control=data.suctionRestore
+  if (now < suctionRetryAt || !ready.has(states.get(control.vacuum)?.state)) return
+  dispatching=true
+  try {
+    const values=new Map((await ha.call('get_states')).map(state=>[state.entity_id,state]))
+    const value=suctionValue(control,values)
+    if (!value || ['unavailable','unknown'].includes(value)) throw new Error('Suction control is unavailable')
+    if (value===control.option) await setSuction(control,control.previous)
+    delete data.suctionRestore
+    save()
+  } catch (error) {
+    suctionRetryAt=now+minute
+    log(data,'Could not restore robot suction',error.message,'warn')
+    save()
+  } finally {dispatching=false}
+}
+
 async function dispatch(job, now) {
   data.active = {...job,sentAt:now,observedAt:now}
   const active = data.active
@@ -198,11 +226,36 @@ async function dispatch(job, now) {
       if (!data.settings.enabled || !room?.enabled) throw new Error('Automation disabled')
       if (!inWindow(Date.now(),timezone,data.settings.start,data.settings.end)) throw new Error('Outside cleaning hours')
     }
-    const payload = segmentServiceData(job,data.settings,Date.now(),timezone)
-    if (nativeArea && (payload.suction_level != null || payload.water_volume != null || payload.repeats != null)) {
-      throw new Error('Home Assistant area cleaning cannot apply custom suction, water level or passes')
+    const sentAt=Date.now()
+    const payload = segmentServiceData(job,data.settings,sentAt,timezone)
+    if (nativeArea && (payload.water_volume != null || payload.repeats != null)) {
+      throw new Error('Home Assistant area cleaning cannot apply custom water level or passes')
     }
-    if (payload.suction_level !== undefined && data.settings.quietEnabled && inWindow(Date.now(),timezone,data.settings.quietStart,data.settings.quietEnd)) {
+    if (nativeArea && payload.suction_level != null) {
+      const control=nativeSuctionControl(current,job.vacuum,data.settings.suctionEntity,payload.suction_level)
+      if (!control) throw new Error('Configure a supported suction control for Home Assistant area cleaning')
+      if (control.previous!==control.option) {
+        data.suctionRestore=control
+        save()
+        await setSuction(control,control.option)
+        let confirmed=false
+        for (let attempt=0;attempt<5;attempt++) {
+          if (attempt) await wait(600)
+          current=new Map((await ha.call('get_states')).map(state=>[state.entity_id,state]))
+          if (suctionValue(control,current)===control.option) {confirmed=true;break}
+        }
+        if (!confirmed) throw new Error('Dreame did not confirm the requested suction level')
+      }
+    }
+    if (!connected || data.active!==active) return
+    if (!ready.has(current.get(job.vacuum)?.state)) throw new Error('Robot is no longer ready')
+    if (job.source==='auto' && (roomPaused(room,Date.now()) || !room.enabled || !data.settings.enabled ||
+        !inWindow(Date.now(),timezone,data.settings.start,data.settings.end) ||
+        automationPresence(room,current,data.activity[room.id],Date.now())!=='vacant' || !doorOpen(room,current))) {
+      activity.lastAttempt=previousAttempt
+      throw new Error('Room is no longer eligible for automatic cleaning')
+    }
+    if (quietLimit(job,data.settings,sentAt,timezone) != null) {
       active.quietSuction = payload.suction_level
       log(data,'Quiet suction requested',job.name)
     }
@@ -245,6 +298,10 @@ function evaluate() {
       save()
     }
     if (now-persistedAt >= minute) save()
+    return
+  }
+  if (data.suctionRestore) {
+    void restoreSuction(now)
     return
   }
   if (now-persistedAt >= minute) save()
@@ -292,6 +349,7 @@ function readSettings(value) {
     vacuumThenMopOption:text(value.vacuumThenMopOption ?? ''),
     enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
     cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
+    forceQuiet:value.forceQuiet === true,suctionEntity:entity(value.suctionEntity ?? '','select'),
     quietEnabled:value.quietEnabled === true,quietStart:clock(value.quietStart ?? defaults.quietStart),
     quietEnd:clock(value.quietEnd ?? defaults.quietEnd),quietSuction:bounded(value.quietSuction ?? defaults.quietSuction,0,1),
   }
@@ -477,13 +535,14 @@ async function mutate(action,value) {
       const start = clock(value.start ?? data.settings.start), end = clock(value.end ?? data.settings.end)
       const enabled = value.enabled === undefined ? data.settings.enabled : value.enabled === true
       if (enabled && (!data.settings.vacuum || !data.settings.modeEntity || !modes.some(mode => modeOption(mode)))) throw new Error('Configure the robot and cleaning mode first')
-      Object.assign(data.settings,{start,end,enabled})
+      const forceQuiet = value.forceQuiet === undefined ? data.settings.forceQuiet : value.forceQuiet === true
+      Object.assign(data.settings,{start,end,enabled,forceQuiet})
       log(data,'Settings saved')
       break
     }
     case 'settings': {
       if (data.active || data.queue.length) throw new Error('Wait for the queue before changing robot settings')
-      const next = readSettings(value)
+      const next = readSettings({...value,forceQuiet:data.settings.forceQuiet})
       if (next.enabled && (!next.vacuum || !next.modeEntity || !modes.some(mode => next[mode+'Option']))) throw new Error('Configure the robot and cleaning mode first')
       if (next.vacuum !== data.settings.vacuum) data.dockedAt = 0
       data.settings = next

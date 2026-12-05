@@ -265,3 +265,15 @@ test('native area fallback targets exactly one segment on the matching map', asy
   assert.equal(mappedCleaningArea({salon:['1_2','1_3']},map,2),undefined)
   assert.equal(mappedCleaningArea({salon:['1_2'],duplicate:['1_2']},map,2),undefined)
 })
+
+test('force quiet overrides daytime and room power, and native area cleaning can find a quiet control', async () => {
+  const {nativeSuctionControl,segmentServiceData}=await import('../smart_cleaning/model.mjs')
+  const job={vacuum:'vacuum.robot',segment:2,mode:'vacuum',suction:3}
+  assert.equal(segmentServiceData(job,{forceQuiet:true},minute,'UTC').suction_level,0)
+  assert.equal(segmentServiceData(job,{forceQuiet:false},minute,'UTC').suction_level,3)
+  assert.equal(segmentServiceData({...job,mode:'mop'},{forceQuiet:true},minute,'UTC').suction_level,undefined)
+  const fan={state:'docked',attributes:{fan_speed_list:['silent','standard'],fan_speed:'standard'}}
+  const states=new Map([['vacuum.robot',fan],['select.robot_suction',{state:'turbo',attributes:{options:['quiet','turbo']}}]])
+  assert.equal(nativeSuctionControl(states,job.vacuum,'',0).option,'silent')
+  assert.equal(nativeSuctionControl(states,job.vacuum,'select.robot_suction',0).previous,'turbo')
+})

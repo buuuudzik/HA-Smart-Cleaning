@@ -4,7 +4,7 @@ export const modes = ['vacuum', 'mop', 'both', 'vacuumThenMop']
 export const defaults = {
   vacuum:'', modeEntity:'', vacuumOption:'', mopOption:'', bothOption:'', vacuumThenMopOption:'',
   enabled:false, start:'08:00', end:'21:00', cooldown:3, timeout:90,
-  quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
+  forceQuiet:false, suctionEntity:'', quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
 }
 export const roomDefaults = {
   name:'', segment:null, sensors:'', door:'', enabled:false, mode:'vacuum', priority:50,
@@ -28,14 +28,33 @@ export function inWindow(now, zone, start, end) {
   return start === end || (start < end ? time >= start && time < end : time >= start || time < end)
 }
 
+export function quietLimit(job,settings,now,zone) {
+  if (job.mode === 'mop') return null
+  if (settings.forceQuiet) return 0
+  return settings.quietEnabled && inWindow(now,zone,settings.quietStart,settings.quietEnd) ? settings.quietSuction : null
+}
+
+export function nativeSuctionControl(states, vacuum, configured, level) {
+  const aliases=[['quiet','silent','low'],['standard','medium','normal'],['strong','high'],['turbo','max']][level]
+  const robot=states.get(vacuum)
+  const selectId=configured || 'select.'+vacuum.split('.')[1]+'_suction_level'
+  const select=states.get(selectId)
+  const controls=configured ? [] : [{domain:'vacuum',id:vacuum,levels:robot?.attributes?.fan_speed_list,value:robot?.attributes?.fan_speed}]
+  controls.unshift({domain:'select',id:selectId,levels:select?.attributes?.options,value:select?.state})
+  for (const {domain,id,levels,value} of controls) {
+    if (!Array.isArray(levels) || !levels.includes(value)) continue
+    const option=aliases.map(alias=>levels.find(level=>String(level).toLowerCase().trim()===alias)).find(Boolean)
+    if (option) return {vacuum,domain,id,previous:value,option}
+  }
+}
+
 export function segmentServiceData(job, settings, now, zone) {
   const payload = {entity_id:job.vacuum,segments:[job.segment]}
   if (job.passes != null) payload.repeats = job.passes
   if (job.mode !== 'vacuum' && job.water != null) payload.water_volume = job.water
   if (job.mode !== 'mop' && job.suction != null) payload.suction_level = job.suction
-  if (settings.quietEnabled && job.mode !== 'mop' && inWindow(now,zone,settings.quietStart,settings.quietEnd)) {
-    payload.suction_level = Math.min(payload.suction_level ?? settings.quietSuction,settings.quietSuction)
-  }
+  const limit=quietLimit(job,settings,now,zone)
+  if (limit != null) payload.suction_level = Math.min(payload.suction_level ?? limit,limit)
   return payload
 }
 

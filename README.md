@@ -27,7 +27,7 @@ For transitional rooms such as hallways, turn on **Allow cleaning during short p
 
 In the room editor, select a room from the active Dreame map. If the integration exposes no map list, the numeric segment field is available. If a previously selected segment disappears or the robot switches maps, Smart Cleaning flags the assignment and blocks new tasks for it until corrected. The app verifies the segment again before sending a cleaning command.
 
-If Home Assistant does not expose Dreame's segment-cleaning action, Smart Cleaning can use **Clean area** when the segment is mapped to a dedicated Home Assistant area. This action does not support per-task suction, water level or pass overrides.
+If Home Assistant does not expose Dreame's segment-cleaning action, Smart Cleaning can use **Clean area** when the segment is mapped to a dedicated Home Assistant area. This action does not support per-task water level or pass overrides. For a suction override, Smart Cleaning can temporarily set a supported fan-speed control or suction select and restore the previous level when the robot is ready again.
 
 In **Floor plan**, upload or paste a background photo, select a room, mark its corners and close its outline. Save the plan when you finish. The plan is included in configuration backups and is separate from the robot's navigation map. Numbered arrows show the order of assigned jobs and currently eligible automatic candidates. Estimated finish times use the room and mode's confirmed historical average and include the configured dock wait between rooms. Automatic candidates and estimates can change as conditions change.
 
@@ -48,6 +48,8 @@ The system card shows the robot, schedule, active task, queue and estimated fini
 ## Room cleaning details
 
 Set a room's default mode for automation and optionally override the robot's default pass count, suction level and water level. Quiet hours can cap the room's suction. For **Vacuum, then mop**, map the corresponding native option in **Settings** if it is offered by the Dreame cleaning-mode entity. Water and pass settings depend on what the robot's segment-cleaning integration supports.
+
+Turn on **Force quiet cleaning** in Overview to use the lowest suction level for new vacuuming tasks at any time. Turn it off to resume the configured room and quiet-hour rules. If the Home Assistant area action is used and no compatible control is detected, pick the robot's suction select in Settings.
 
 ## Configuration backup
 

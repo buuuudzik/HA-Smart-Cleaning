@@ -82,7 +82,7 @@ li {padding:.3rem}
 .rule-meter progress::-webkit-progress-bar {border-radius:8px;background:var(--meter-track)}
 .rule-meter progress::-webkit-progress-value {border-radius:8px;background:var(--meter-fill)}
 .rule-meter progress::-moz-progress-bar {border-radius:8px;background:var(--meter-fill)}
-#plan-canvas {display:block;width:100%;height:auto;border-radius:8px;cursor:crosshair;outline:1px solid var(--line)}
+#plan-canvas {display:block;width:auto;height:auto;max-width:100%;max-height:var(--plan-fit-height,65dvh);margin-inline:auto;border-radius:8px;cursor:crosshair;outline:1px solid var(--line)}
 .plan-actions {margin-top:.8rem}
 #plan-route li {padding-block:.3rem}
 .room-field {display:grid;align-content:start;gap:.3rem;min-width:0}

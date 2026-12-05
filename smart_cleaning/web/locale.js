@@ -1,4 +1,10 @@
 const translations = {
+  'Force quiet cleaning':['Wymuś ciche sprzątanie','Leise Reinigung erzwingen'],
+  'Suction select for Home Assistant areas':['Encja wyboru mocy ssania dla obszarów HA (opcjonalna)','Saugleistungsentität für HA-Bereiche (optional)'],
+  'Configure a supported suction control for Home Assistant area cleaning':['Skonfiguruj encję wyboru mocy ssania dla sprzątania obszarów Home Assistant.','Konfiguriere eine unterstützte Saugleistungsentität für die HA-Bereichsreinigung.'],
+  'Dreame did not confirm the requested suction level':['Dreame nie potwierdził żądanej mocy ssania.','Dreame hat die gewählte Saugleistung nicht bestätigt.'],
+  'Could not restore robot suction':['Nie udało się przywrócić mocy ssania robota.','Die Saugleistung konnte nicht wiederhergestellt werden.'],
+  'Home Assistant area cleaning cannot apply custom water level or passes':['Sprzątanie obszaru HA nie obsługuje własnej ilości wody ani liczby przejazdów.','Die HA-Bereichsreinigung unterstützt keine angepasste Wassermenge oder Durchgangszahl.'],
   'Command accepted — waiting for the robot to start':['Polecenie przyjęte. Oczekiwanie na start robota.','Befehl angenommen. Warte auf den Start des Roboters.'],
   'Home Assistant has no room cleaning action for this robot':['Home Assistant nie udostępnia akcji sprzątania pokoju dla tego robota.','Home Assistant stellt für diesen Roboter keine Raumreinigung bereit.'],
   'Map this segment to its own Home Assistant area before cleaning':['Przypisz ten segment do osobnego obszaru Home Assistanta przed sprzątaniem.','Ordne dieses Segment vor der Reinigung einem eigenen Home-Assistant-Bereich zu.'],

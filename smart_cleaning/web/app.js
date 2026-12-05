@@ -111,7 +111,7 @@ function setup() {
 const schedulePending = new Set()
 
 function schedule() {
-  const {enabled,start,end} = model.settings
+  const {enabled,start,end,forceQuiet} = model.settings
   const robot = model.connected ? model.robot : 'Offline'
   const moving = robot === 'cleaning' || robot === 'returning'
   return `<section class="panel overview-controls">
@@ -123,6 +123,10 @@ function schedule() {
       <label class="overview-switch">
         <input id="schedule-enabled" data-schedule="enabled" type="checkbox" role="switch" ${enabled?'checked':''} ${schedulePending.has('enabled')?'disabled':''}>
         <span>${t('Automatic cleaning')}</span>
+      </label>
+      <label class="overview-switch">
+        <input id="schedule-forceQuiet" data-schedule="forceQuiet" type="checkbox" role="switch" ${forceQuiet?'checked':''} ${schedulePending.has('forceQuiet')?'disabled':''}>
+        <span>${t('Force quiet cleaning')}</span>
       </label>
       <div class="overview-hours" role="group" aria-label="${t('Automation schedule')}">
         ${icon('clock')}
@@ -137,9 +141,10 @@ function schedule() {
 async function changeSchedule(control) {
   const key=control.dataset.schedule
   if (schedulePending.has(key)) return
-  const value=key==='enabled' ? control.checked : control.value
+  const toggle=control.type==='checkbox'
+  const value=toggle ? control.checked : control.value
   if (value === model.settings[key]) return
-  if (key !== 'enabled' && !value) {
+  if (!toggle && !value) {
     control.value=model.settings[key]
     return
   }
@@ -158,7 +163,7 @@ async function changeSchedule(control) {
     schedulePending.delete(key)
     const field=node('schedule-'+key)
     if (field) {
-      if (key==='enabled') field.checked=model.settings.enabled
+      if (toggle) field.checked=model.settings[key]
       else field.value=model.settings[key]
       field.disabled=false
     }
@@ -422,6 +427,7 @@ function settings() {
     <p class="muted">${t('Applies to new vacuuming tasks started within these hours.')}</p>
     <div class="fields">
     ${checkbox('quietEnabled',s.quietEnabled,'Use lower suction during quiet hours')}
+    ${field('Suction select for Home Assistant areas',input('suctionEntity',s.suctionEntity,'text','list="select-entities"'))}
     ${field('Quiet hours start',input('quietStart',s.quietStart,'time','required'))}
     ${field('Quiet hours end',input('quietEnd',s.quietEnd,'time','required'))}
     ${field('Suction during quiet hours',`<select name="quietSuction">${option('0',t('Quiet'),String(s.quietSuction))}
@@ -503,6 +509,15 @@ function floor() {
     <section class="panel"><h2>${t('Cleaning order and estimates')}</h2><div id="plan-route"></div></section>`
 }
 
+function fitFloorPlan() {
+  const canvas=node('plan-canvas')
+  if (!canvas) return
+  const top=canvas.getBoundingClientRect().top+window.scrollY
+  const available=window.innerHeight-top-72
+  canvas.style.setProperty('--plan-fit-height',Math.max(120,available)+'px')
+}
+window.addEventListener('resize',fitFloorPlan)
+
 function render() {
   header()
   if (!model) return
@@ -513,7 +528,10 @@ function render() {
     node('widget-demo-system').setConfig({demo:true,language,labels})
     node('widget-demo-room').setConfig({demo:true,language,labels,room_id:'demo-living'})
   }
-  if (current==='floor') mountPlan({model,node,t,escape,option,send,date,duration,notify})
+  if (current==='floor') {
+    fitFloorPlan()
+    mountPlan({model,node,t,escape,option,send,date,duration,notify})
+  }
 }
 
 async function refresh(force=false) {
