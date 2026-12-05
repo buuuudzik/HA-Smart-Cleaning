@@ -1,4 +1,5 @@
 const translations = {
+  'Toggle progress details':['Pokaż lub ukryj szczegóły','Fortschrittsdetails ein- oder ausblenden'],
   'Room cards':['Karty pokojów','Raumkarten'],
   'Show elapsed and target minutes on room cards':['Pokazuj minuty naliczone i wymagane na kartach pokojów','Erfasste und erforderliche Minuten auf Raumkarten anzeigen'],
   'Vacuum now':['Odkurz','Jetzt saugen'],

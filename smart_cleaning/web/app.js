@@ -28,6 +28,7 @@ let model, edit, online = false, language = 'en', refreshRunning = false, sendin
 let preference = localStorage.getItem('smart-cleaning-language') || 'auto'
 const progressDetailsKey = 'smart-cleaning-room-progress-details'
 let showRoomProgressDetails = localStorage.getItem(progressDetailsKey) === '1'
+const expandedRoomMeters = new Map()
 let messageTimer, widgetRoom
 const t = key => escape(translate(key,language))
 const date = value => value ? escape(new Intl.DateTimeFormat(language,{dateStyle:'short',timeStyle:'short',timeZone:model?.timezone}).format(value)) : '—'
@@ -80,11 +81,17 @@ function action(label,attrs='',glyph='') {
   return `<button type="button" ${attrs}>${glyph?icon(glyph):''}${t(label)}</button>`
 }
 
-function meter(label,elapsed,target,remaining,showDetails=true) {
+function meter(label,elapsed,target,remaining,roomMeter) {
   const minutes = value => new Intl.NumberFormat(language).format(Math.ceil(value/60000))+' min'
-  return `<div class="rule-meter"><div class="meter-label"><span>${t(label)}</span><strong>${remaining ? minutes(target-elapsed) : t('Ready')}</strong></div>
+  const value = remaining ? minutes(target-elapsed) : t('Ready')
+  const details = roomMeter ? expandedRoomMeters.get(roomMeter) ?? showRoomProgressDetails : true
+  const heading = roomMeter
+    ? `<button type="button" class="meter-toggle" data-meter="${escape(roomMeter)}" aria-expanded="${details}"
+      aria-controls="progress-${escape(roomMeter)}" aria-label="${t(label)} · ${value} · ${t('Toggle progress details')}">${value}</button>`
+    : `<strong>${value}</strong>`
+  return `<div class="rule-meter"><div class="meter-label"><span>${t(label)}</span>${heading}</div>
     <progress aria-label="${t(label)}" max="${target || 1}" value="${target ? elapsed : 1}"></progress>
-    ${showDetails ? `<small>${minutes(elapsed)} / ${minutes(target)}</small>` : ''}</div>`
+    <small${roomMeter ? ` id="progress-${escape(roomMeter)}"` : ''}${details?'':' hidden'}>${minutes(elapsed)} / ${minutes(target)}</small></div>`
 }
 function jobProgress(job) {
   if (!job?.startedAt) return ''
@@ -207,7 +214,7 @@ function roomCard(room,pick) {
     ${pick && room.segmentProblem ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
     ${mapLabel ? `<small>${mapLabel}</small>` : ''}
     <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>
-      meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed,showRoomProgressDetails)).join('')}</div>
+      meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed,room.id+'-'+key)).join('')}</div>
     <dl class="room-cleaning-summary">
     <div><dt>${t('Cleanings today')}</dt><dd><strong>${room.cleanedToday ?? 0}</strong></dd></div>
     <div><dt>${t('Since last cleaning')}</dt><dd data-last-cleaning="${room.lastCleaning ?? 0}" title="${date(room.lastCleaning)}">${escape(timeSince(room.lastCleaning))}</dd></div>
@@ -570,6 +577,13 @@ document.addEventListener('click',event => {
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
+  else if (button.dataset.meter) {
+    const key=button.dataset.meter
+    const expanded=button.getAttribute('aria-expanded')!=='true'
+    expandedRoomMeters.set(key,expanded)
+    button.setAttribute('aria-expanded',String(expanded))
+    node('progress-'+key).hidden=!expanded
+  }
   else if (button.dataset.cleanRoom) {
     void send('queue',{ids:[button.dataset.cleanRoom],mode:button.dataset.cleanMode})
   }
@@ -611,6 +625,7 @@ document.addEventListener('change',({target}) => {
     form.elements.robotName.value=model.segments.find(item => item.id===Number(target.value))?.name ?? ''
   } else if (target.id==='room-progress-details') {
     showRoomProgressDetails=target.checked
+    expandedRoomMeters.clear()
     localStorage.setItem(progressDetailsKey,showRoomProgressDetails?'1':'0')
   } else if (target.id==='language') {
     if (node('settings-form').dataset.dirty && !confirm(translate('Discard unsaved settings?',language))) {target.value=preference;return}

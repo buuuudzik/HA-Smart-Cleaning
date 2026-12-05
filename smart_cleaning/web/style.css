@@ -134,3 +134,5 @@ li {padding:.3rem}
 .room-pause > button {justify-self:start}
 .room-quick-actions {margin-top:.65rem;gap:.35rem}
 .room-quick-actions button {font-size:.875rem;padding:.38rem .55rem}
+.meter-toggle {padding:.1rem .25rem;border-color:transparent;background:transparent;font-weight:700;white-space:nowrap}
+.meter-toggle:hover,.meter-toggle[aria-expanded=true] {border-color:var(--line);background:var(--paper)}
