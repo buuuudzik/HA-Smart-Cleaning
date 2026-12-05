@@ -148,3 +148,16 @@ test('fault statistics track elapsed time and completed room jobs without duplic
   assert.equal(rows[1].averageJobs,3)
   assert.equal(rows[1].averageTime,60*minute)
 })
+
+test('native vacuum segment lookup splits Dreame composite identifiers and avoids mixing maps', async () => {
+  const {nativeDreameMap,segmentProblem}=await import('../smart_cleaning/model.mjs')
+  const result={segments:[{id:'1_2',name:'livingroom',group:'Downstairs'},{id:'1_3',name:'kitchen',group:'Downstairs'}]}
+  const entity={state:'docked',attributes:{supported_features:28700}}
+  const map=nativeDreameMap(result,entity)
+  assert.deepEqual(map.segments,[{id:2,name:'livingroom'},{id:3,name:'kitchen'}])
+  assert.equal(map.key,'index:1')
+  assert.match(segmentProblem({segment:3,segmentMap:map.key},nativeDreameMap({segments:result.segments.slice(0,1)},entity)),/missing/)
+  const multiple={segments:[...result.segments,{id:'2_2',name:'studio',group:'Upstairs'}]}
+  assert.equal(nativeDreameMap(multiple,entity).known,false)
+  assert.deepEqual(nativeDreameMap(multiple,{...entity,attributes:{selected_map_index:2}}).segments,[{id:2,name:'studio'}])
+})

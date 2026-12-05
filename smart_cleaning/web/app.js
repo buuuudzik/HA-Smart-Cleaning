@@ -134,6 +134,15 @@ function overview() {
   `<p>${t('Add a room to get started.')}</p>${action('Add room','data-tab="rooms"','plus')}`}`
 }
 
+function segmentOptions(segment) {
+  const selected=model.segments.some(item=>String(item.id)===String(segment)) ? String(segment) : ''
+  return option('',t('Choose a map room'),selected)+model.segments.map(item=>
+    option(String(item.id),escape((item.name || '')+' #'+item.id),selected)).join('')
+}
+function segmentMessage() {
+  return [escape(model.map.name),model.segments.length ? '' : t('Dreame has not provided a room list for the active map.')].filter(Boolean).join(' · ')
+}
+
 function roomEditor() {
   const room = edit
   const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
@@ -141,11 +150,10 @@ function roomEditor() {
     ${field('Room display name',input('name',room.name,'text','required maxlength="120"'))}
     ${field('Name on Dreame map (optional)',input('robotName',room.robotName,'text','maxlength="120"'))}
     <p class="muted full">${t('Dreame uses the segment ID to choose the room.')}</p>
-    ${field('Room on the Dreame map',`<select id="segment-pick">${option('',t('Choose a map room'),String(room.segment ?? ''))}
-    ${model.segments.map(item => option(String(item.id),escape((item.name || '')+' #'+item.id),room.segmentProblem ? '' : String(room.segment))).join('')}</select>`)}
+    ${field('Room on the Dreame map',`<select id="segment-pick">${segmentOptions(room.segmentProblem ? '' : room.segment)}</select>`)}
     <input type="hidden" name="segmentMap" value="${escape(model.map.key)}">
     <input type="hidden" name="selectMap" value="">
-    <p class="muted full">${model.map.name ? escape(model.map.name)+' · ' : ''}${model.segments.length ? '' : t('Dreame has not provided a room list for the active map.')}</p>
+    <p class="muted full" id="segment-source">${segmentMessage()}</p>
     ${field('Map segment ID',input('segment',room.segment,'number','min="1" max="255"'))}
     ${field('Door contact',input('door',room.door,'text','list="door-options"'))}
     <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
@@ -301,6 +309,13 @@ async function refresh(force=false) {
   const changed = language !== nextLanguage
   language = nextLanguage
   const editing = edit || node('floor-plan')?.dataset.loading || node('schedule-form')?.dataset.dirty || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const roomForm=node('room-form')
+  if (roomForm && model?.map && JSON.stringify(previous?.map) !== JSON.stringify(model.map)) {
+    const {segment,segmentMap,selectMap}=roomForm.elements
+    if (!selectMap.value) segmentMap.value=model.map.key
+    node('segment-pick').innerHTML=segmentOptions(segmentMap.value===model.map.key ? segment.value : '')
+    node('segment-source').innerHTML=segmentMessage()
+  }
   if (force || !previous || (!editing && (changed || JSON.stringify(previous) !== JSON.stringify(model) || (current==='queue' && model?.active)))) render()
   else if (node('connection').dataset.online !== String(online)) header()
 }
@@ -353,6 +368,7 @@ document.addEventListener('change',({target}) => {
     const form=node('room-form')
     form.elements.segment.value=target.value
     form.elements.selectMap.value='yes'
+    form.elements.segmentMap.value=model.map.key
     form.elements.robotName.value=model.segments.find(item => item.id===Number(target.value))?.name ?? ''
   } else if (target.id==='language') {
     if (node('settings-form').dataset.dirty && !confirm(translate('Discard unsaved settings?',language))) {target.value=preference;return}

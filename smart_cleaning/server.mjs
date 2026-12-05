@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, segmentServiceData, dreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, observe, rule, roomProgress, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -30,6 +30,7 @@ const ha = createHomeAssistant({token:process.env.SUPERVISOR_TOKEN,core:process.
 let timezone, language, connected = false, connectionMessage = ''
 let dispatching = false
 let persistedAt = 0
+let nativeCatalog, catalogRequest, catalogCheckedAt = 0
 
 function save() {
   writeFileSync(file+'.tmp',JSON.stringify(data),{mode:0o600})
@@ -57,6 +58,8 @@ ha.connect({
     timezone = zone
     language = lang
     connected = true
+    catalogCheckedAt = 0
+    void refreshCatalog()
     connectionMessage = ''
     const now = Date.now()
     observe(data,states,now)
@@ -152,7 +155,12 @@ async function dispatch(job, now) {
     if (!room || room.segment !== job.segment || (room.segmentMap ?? '') !== (job.segmentMap ?? '')) {
       throw new Error('Room assignment changed — queue it again')
     }
-    const problem = segmentProblem(room,dreameMap(current.get(job.vacuum)))
+    let map = dreameMap(current.get(job.vacuum))
+    if (!map.known) {
+      const result = await refreshCatalog(true)
+      map = nativeDreameMap(result,current.get(job.vacuum))
+    }
+    const problem = segmentProblem(room,map)
     if (problem) throw new Error(problem)
     if (job.source === 'auto' && (!room || presence(room,current) !== 'vacant' || !doorOpen(room,current))) {
       throw new Error('The room is no longer vacant')
@@ -189,6 +197,7 @@ async function dispatch(job, now) {
 function evaluate() {
   const now = Date.now()
   if (!connected || dispatching) return
+  void refreshCatalog()
   observe(data,states,now)
   const {settings,active} = data
   if (active) {
@@ -314,6 +323,7 @@ function restoreConfiguration(value) {
   data.floorPlan = floorPlan
   data.activity = {}
   data.dockedAt = 0
+  void refreshCatalog()
   updateTrackedSensors()
   log(data,'Configuration restored',String(rooms.length))
 }
@@ -327,8 +337,33 @@ async function body(req) {
   return JSON.parse(raw)
 }
 
+async function refreshCatalog(force = false) {
+  const entity_id = data.settings.vacuum
+  if (!connected || !entity_id || dreameMap(states.get(entity_id)).known) return undefined
+  if (catalogRequest?.entity === entity_id) return catalogRequest.promise
+  if (!force && Date.now()-catalogCheckedAt < 15_000 && nativeCatalog?.entity === entity_id) return nativeCatalog.result
+  catalogCheckedAt = Date.now()
+  const request = {entity:entity_id}
+  catalogRequest = request
+  request.promise = (async()=>{
+    let result
+    try {result = await ha.call('vacuum/get_segments',{entity_id})}
+    catch { /* Older Home Assistant versions can lack this command. */ }
+    if (catalogRequest === request) {
+      nativeCatalog={entity:entity_id,result}
+      catalogRequest=undefined
+    }
+    return result
+  })()
+  return request.promise
+}
+
 function currentMap() {
-  return dreameMap(connected ? states.get(data.settings.vacuum) : undefined)
+  const vacuum=data.settings.vacuum
+  const entity=connected ? states.get(vacuum) : undefined
+  const map=dreameMap(entity)
+  return !map.known && entity && nativeCatalog?.entity === vacuum
+    ? nativeDreameMap(nativeCatalog.result,entity) : map
 }
 function roomRule(room, map, now) {
   const reason = segmentProblem(room,map)
@@ -381,6 +416,7 @@ async function mutate(action,value) {
       if (next.enabled && (!next.vacuum || !next.modeEntity || !modes.some(mode => next[mode+'Option']))) throw new Error('Configure the robot and cleaning mode first')
       if (next.vacuum !== data.settings.vacuum) data.dockedAt = 0
       data.settings = next
+      void refreshCatalog()
       log(data,'Settings saved')
       break
     }

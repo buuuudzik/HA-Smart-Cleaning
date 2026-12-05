@@ -253,3 +253,29 @@ export function faultStatistics(faults,vacuum) {
     averageJobs:group.count>1 ? (group.latestCount-group.oldestCount)/(group.count-1) : null,
   }))
 }
+
+export function nativeDreameMap(result, entity) {
+  const unknown = dreameMap(undefined)
+  if (!Array.isArray(result?.segments) || ['unknown','unavailable'].includes(entity?.state)) return unknown
+  const {selected_map_index:index,selected_map:name} = entity?.attributes ?? {}
+  const groups = new Map()
+  for (const segment of result.segments) {
+    const parsed = /^(?:(\d+)_)?(\d{1,3})$/.exec(segment?.id)
+    if (!parsed || Number(parsed[2]) < 1 || Number(parsed[2]) > 255) continue
+    const key = parsed[1] ? 'index:'+parsed[1] : 'name:'+(segment.group ?? '')
+    const group = groups.get(key) ?? {segments:[],known:true,key,name:segment.group ?? ''}
+    group.segments.push({id:Number(parsed[2]),name:String(segment.name ?? '').slice(0,120)})
+    groups.set(key,group)
+  }
+  if (index != null) {
+    const active = groups.get('index:'+index)
+    if (active) return active
+  }
+  if (name) {
+    const matching = [...groups.values()].filter(group => group.name === name)
+    if (matching.length === 1) return matching[0]
+    return unknown
+  }
+  if (index == null && groups.size === 1) return groups.values().next().value
+  return unknown
+}
