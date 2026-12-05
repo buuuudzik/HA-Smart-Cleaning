@@ -1,4 +1,6 @@
 const translations = {
+  'Room cards':['Karty pokojów','Raumkarten'],
+  'Show elapsed and target minutes on room cards':['Pokazuj minuty naliczone i wymagane na kartach pokojów','Erfasste und erforderliche Minuten auf Raumkarten anzeigen'],
   'Vacuum now':['Odkurz','Jetzt saugen'],
   'Vacuum and mop':['Odkurz i umyj','Saugen und wischen'],
   'Start room default':['Sprzątaj domyślnie','Standardreinigung starten'],

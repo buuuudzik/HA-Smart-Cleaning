@@ -26,6 +26,8 @@ const chosen = new Set()
 let current = 'overview', sub = 'History', mode = 'vacuum', roomFilter = '', resultFilter = '', logFilter = ''
 let model, edit, online = false, language = 'en', refreshRunning = false, sending = false
 let preference = localStorage.getItem('smart-cleaning-language') || 'auto'
+const progressDetailsKey = 'smart-cleaning-room-progress-details'
+let showRoomProgressDetails = localStorage.getItem(progressDetailsKey) === '1'
 let messageTimer, widgetRoom
 const t = key => escape(translate(key,language))
 const date = value => value ? escape(new Intl.DateTimeFormat(language,{dateStyle:'short',timeStyle:'short',timeZone:model?.timezone}).format(value)) : '—'
@@ -78,11 +80,11 @@ function action(label,attrs='',glyph='') {
   return `<button type="button" ${attrs}>${glyph?icon(glyph):''}${t(label)}</button>`
 }
 
-function meter(label,elapsed,target,remaining) {
+function meter(label,elapsed,target,remaining,showDetails=true) {
   const minutes = value => new Intl.NumberFormat(language).format(Math.ceil(value/60000))+' min'
   return `<div class="rule-meter"><div class="meter-label"><span>${t(label)}</span><strong>${remaining ? minutes(target-elapsed) : t('Ready')}</strong></div>
     <progress aria-label="${t(label)}" max="${target || 1}" value="${target ? elapsed : 1}"></progress>
-    <small>${minutes(elapsed)} / ${minutes(target)}</small></div>`
+    ${showDetails ? `<small>${minutes(elapsed)} / ${minutes(target)}</small>` : ''}</div>`
 }
 function jobProgress(job) {
   if (!job?.startedAt) return ''
@@ -205,7 +207,7 @@ function roomCard(room,pick) {
     ${pick && room.segmentProblem ? `<div class="actions">${action('Assign segment','data-edit="'+room.id+'"','rooms')}</div>` : ''}
     ${mapLabel ? `<small>${mapLabel}</small>` : ''}
     <div class="rule-meters">${Object.entries(room.progress).map(([key,{elapsed,target}]) =>
-      meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed)).join('')}</div>
+      meter({activity:'Room use remaining',vacancy:'Vacancy time remaining',interval:'Time until next attempt'}[key],elapsed,target,target>elapsed,showRoomProgressDetails)).join('')}</div>
     <dl class="room-cleaning-summary">
     <div><dt>${t('Cleanings today')}</dt><dd><strong>${room.cleanedToday ?? 0}</strong></dd></div>
     <div><dt>${t('Since last cleaning')}</dt><dd data-last-cleaning="${room.lastCleaning ?? 0}" title="${date(room.lastCleaning)}">${escape(timeSince(room.lastCleaning))}</dd></div>
@@ -419,6 +421,10 @@ function settings() {
     </div><div class="actions"><button class="primary">${icon('check')}${t('Save')}</button>
     ${action('Suggest Dreame modes','id="suggest-modes"','robot')}</div></form>
     <section class="panel"><div class="fields">${field('Language',`<select id="language">${option('auto',t('Match Home Assistant'),preference)}${option('en','English',preference)}${option('pl','Polski',preference)}${option('de','Deutsch',preference)}</select>`)}</div></section>
+    <section class="panel"><h2>${t('Room cards')}</h2>
+      <label class="actions"><input id="room-progress-details" type="checkbox" ${showRoomProgressDetails?'checked':''}>
+      <span>${t('Show elapsed and target minutes on room cards')}</span></label>
+    </section>
     <section class="panel"><h2>${t('Configuration backup')}</h2>
     <p>${t('Restore replaces rooms and settings and pauses automation. History is kept.')}</p>
     <div class="actions"><a class="button" href="api/backup" download>${t('Download backup')}</a></div>
@@ -603,6 +609,9 @@ document.addEventListener('change',({target}) => {
     form.elements.selectMap.value='yes'
     form.elements.segmentMap.value=model.map.key
     form.elements.robotName.value=model.segments.find(item => item.id===Number(target.value))?.name ?? ''
+  } else if (target.id==='room-progress-details') {
+    showRoomProgressDetails=target.checked
+    localStorage.setItem(progressDetailsKey,showRoomProgressDetails?'1':'0')
   } else if (target.id==='language') {
     if (node('settings-form').dataset.dirty && !confirm(translate('Discard unsaved settings?',language))) {target.value=preference;return}
     preference=target.value
