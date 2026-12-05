@@ -5,7 +5,7 @@ import {mkdirSync,readFileSync,renameSync,writeFileSync} from 'node:fs'
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, segmentServiceData, dreameMap, nativeDreameMap, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -176,6 +176,16 @@ async function dispatch(job, now) {
     }
     const problem = segmentProblem(room,map)
     if (problem) throw new Error(problem)
+    const services = await ha.call('get_services',{})
+    let service = 'vacuum_clean_segment', domain = 'dreame_vacuum', nativeArea
+    if (!services.dreame_vacuum?.vacuum_clean_segment) {
+      if (!services.vacuum?.clean_area) throw new Error('Home Assistant has no room cleaning action for this robot')
+      const entry = await ha.call('config/entity_registry/get',{entity_id:job.vacuum})
+      nativeArea = mappedCleaningArea(entry?.options?.vacuum?.area_mapping,map,job.segment)
+      if (!nativeArea) throw new Error('Map this segment to its own Home Assistant area before cleaning')
+      service = 'clean_area'
+      domain = 'vacuum'
+    }
     if (job.source === 'auto' && roomPaused(room,Date.now())) {
       activity.lastAttempt = previousAttempt
       throw new Error('Room automation paused')
@@ -189,6 +199,9 @@ async function dispatch(job, now) {
       if (!inWindow(Date.now(),timezone,data.settings.start,data.settings.end)) throw new Error('Outside cleaning hours')
     }
     const payload = segmentServiceData(job,data.settings,Date.now(),timezone)
+    if (nativeArea && (payload.suction_level != null || payload.water_volume != null || payload.repeats != null)) {
+      throw new Error('Home Assistant area cleaning cannot apply custom suction, water level or passes')
+    }
     if (payload.suction_level !== undefined && data.settings.quietEnabled && inWindow(Date.now(),timezone,data.settings.quietStart,data.settings.quietEnd)) {
       active.quietSuction = payload.suction_level
       log(data,'Quiet suction requested',job.name)
@@ -196,12 +209,13 @@ async function dispatch(job, now) {
     active.segmentRequested = true
     save()
     segmentCommand = true
-    await call('dreame_vacuum','vacuum_clean_segment',payload)
+    await call(domain,service,nativeArea ? {entity_id:job.vacuum,cleaning_area_id:[nativeArea]} : payload)
     if (data.active === active) active.accepted = true
     save()
   } catch (error) {
     if (data.active === active) {
-      if (segmentCommand) {
+      if (segmentCommand && (!error.haRejected || active.startedAt)) {
+        active.dispatchError = error.message
         log(data,'Dispatch response failed',error.message,'warn')
         save()
       } else {
@@ -221,7 +235,7 @@ function evaluate() {
   if (active) {
     active.observedAt = now
     if (!active.startedAt && now-active.sentAt >= 3*minute) {
-      finish(data,active.segmentRequested ? 'unverified' : 'failed','No confirmed cleaning start',now)
+      finish(data,active.segmentRequested ? 'unverified' : 'failed',active.dispatchError || 'No confirmed cleaning start',now)
       save()
     } else if (active.stoppedAt && now-active.stoppedAt >= minute) {
       finish(data,active.stopRequested ? 'partial' : 'unverified','Robot stopped without a completion event',now)

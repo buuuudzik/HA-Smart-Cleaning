@@ -257,3 +257,11 @@ test('room automation resumes when a timed pause expires and respects indefinite
   room.pausedUntil=null
   assert.equal(rule(data,room,states,100*minute,'UTC').reason,'Ready')
 })
+
+test('native area fallback targets exactly one segment on the matching map', async () => {
+  const {mappedCleaningArea}=await import('../smart_cleaning/model.mjs')
+  const map={key:'index:1'}
+  assert.equal(mappedCleaningArea({salon:['1_2'],biuro:['2_2']},map,2),'salon')
+  assert.equal(mappedCleaningArea({salon:['1_2','1_3']},map,2),undefined)
+  assert.equal(mappedCleaningArea({salon:['1_2'],duplicate:['1_2']},map,2),undefined)
+})

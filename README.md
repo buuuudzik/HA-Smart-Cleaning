@@ -27,6 +27,8 @@ For transitional rooms such as hallways, turn on **Allow cleaning during short p
 
 In the room editor, select a room from the active Dreame map. If the integration exposes no map list, the numeric segment field is available. If a previously selected segment disappears or the robot switches maps, Smart Cleaning flags the assignment and blocks new tasks for it until corrected. The app verifies the segment again before sending a cleaning command.
 
+If Home Assistant does not expose Dreame's segment-cleaning action, Smart Cleaning can use **Clean area** when the segment is mapped to a dedicated Home Assistant area. This action does not support per-task suction, water level or pass overrides.
+
 In **Floor plan**, upload or paste a background photo, select a room, mark its corners and close its outline. Save the plan when you finish. The plan is included in configuration backups and is separate from the robot's navigation map. Numbered arrows show the order of assigned jobs and currently eligible automatic candidates. Estimated finish times use the room and mode's confirmed historical average and include the configured dock wait between rooms. Automatic candidates and estimates can change as conditions change.
 
 ## Robot faults

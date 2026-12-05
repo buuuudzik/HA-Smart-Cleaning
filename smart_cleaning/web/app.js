@@ -356,7 +356,8 @@ function queue() {
     .sort((a,b) => b.rule.score-a.rule.score)
   return `<section class="panel"><h2>${t('Cleaning now')}</h2>
     ${job ? `<h3>${escape(job.name)} · ${t(job.mode)}</h3>
-    ${job.startedAt?jobProgress(job):`<p>${t('Waiting for robot confirmation')}</p>`}
+    ${job.startedAt?jobProgress(job):`<p>${t(job.accepted?'Command accepted — waiting for the robot to start':'Waiting for robot confirmation')}</p>`}
+    ${job.dispatchError?`<p class="warn">${escape(job.dispatchError)}</p>`:''}
     ${action('Return to dock','data-stop="'+job.id+'"'+(job.stopRequested?' disabled':''),'robot')}` : t('No active task')}</section>
     <section class="panel"><h2>${t('Pending')}</h2>
     ${model.queue.length ? `<ol>${model.queue.map(job => `<li><strong>${escape(job.name)}</strong> · ${t(job.mode)} ${action('Remove','data-cancel="'+job.id+'"')}</li>`).join('')}</ol>` : t('No queued rooms')}</section>

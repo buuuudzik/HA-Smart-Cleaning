@@ -1,4 +1,8 @@
 const translations = {
+  'Command accepted — waiting for the robot to start':['Polecenie przyjęte. Oczekiwanie na start robota.','Befehl angenommen. Warte auf den Start des Roboters.'],
+  'Home Assistant has no room cleaning action for this robot':['Home Assistant nie udostępnia akcji sprzątania pokoju dla tego robota.','Home Assistant stellt für diesen Roboter keine Raumreinigung bereit.'],
+  'Map this segment to its own Home Assistant area before cleaning':['Przypisz ten segment do osobnego obszaru Home Assistanta przed sprzątaniem.','Ordne dieses Segment vor der Reinigung einem eigenen Home-Assistant-Bereich zu.'],
+  'Home Assistant area cleaning cannot apply custom suction, water level or passes':['Sprzątanie według obszaru Home Assistanta nie obsługuje własnej mocy ssania, ilości wody ani liczby przejazdów.','Die Home-Assistant-Bereichsreinigung unterstützt keine angepasste Saugleistung, Wassermenge oder Durchgangszahl.'],
   'Toggle progress details':['Pokaż lub ukryj szczegóły','Fortschrittsdetails ein- oder ausblenden'],
   'Room cards':['Karty pokojów','Raumkarten'],
   'Show elapsed and target minutes on room cards':['Pokazuj minuty naliczone i wymagane na kartach pokojów','Erfasste und erforderliche Minuten auf Raumkarten anzeigen'],

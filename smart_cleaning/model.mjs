@@ -321,6 +321,14 @@ export function faultStatistics(faults,vacuum) {
   }))
 }
 
+export function mappedCleaningArea(mapping, map, segment) {
+  const index = /^index:(\d+)$/.exec(map.key)?.[1]
+  const segmentId = index ? index+'_'+segment : String(segment)
+  const areas = Object.entries(mapping ?? {}).filter(([,ids]) =>
+    Array.isArray(ids) && ids.length === 1 && String(ids[0]) === segmentId)
+  return areas.length === 1 ? areas[0][0] : undefined
+}
+
 export function nativeDreameMap(result, entity) {
   const unknown = dreameMap(undefined)
   if (!Array.isArray(result?.segments) || ['unknown','unavailable'].includes(entity?.state)) return unknown
