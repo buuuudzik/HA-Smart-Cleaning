@@ -75,3 +75,6 @@ li {padding:.3rem}
 #plan-canvas {display:block;width:100%;height:auto;border-radius:8px;cursor:crosshair;outline:1px solid var(--line)}
 .plan-actions {margin-top:.8rem}
 #plan-route li {padding-block:.3rem}
+.room-field {display:grid;align-content:start;gap:.3rem;min-width:0}
+.room-field small {line-height:1.35}
+#segment-source:empty {display:none}

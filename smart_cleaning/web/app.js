@@ -146,25 +146,28 @@ function segmentMessage() {
 function roomEditor() {
   const room = edit
   const number = (name,min,max) => input(name,room[name],'number',`required min="${min}" max="${max}"`)
-  return `<form class="panel" id="room-form"><div class="fields">
-    ${field('Room display name',input('name',room.name,'text','required maxlength="120"'))}
-    ${field('Name on Dreame map (optional)',input('robotName',room.robotName,'text','maxlength="120"'))}
-    <p class="muted full">${t('Dreame uses the segment ID to choose the room.')}</p>
-    ${field('Room on the Dreame map',`<select id="segment-pick">${segmentOptions(room.segmentProblem ? '' : room.segment)}</select>`)}
+  const explain = (id,label,control,help,full=false) =>
+    `<div class="room-field ${full?'full':''}">${field(label,control.replace(/^<(input|select) /,`<$1 aria-describedby="room-help-${id}" `))}
+    <small id="room-help-${id}">${t(help)}</small></div>`
+  return `<form class="panel" id="room-form"><p class="muted">${t('Room setup summary')}</p><div class="fields room-fields">
+    ${explain('name','Room display name',input('name',room.name,'text','required maxlength="120"'),'Room name help')}
+    ${explain('robot','Name on Dreame map (optional)',input('robotName',room.robotName,'text','maxlength="120"'),'Robot name help')}
+    ${explain('map','Room on the Dreame map',`<select id="segment-pick">${segmentOptions(room.segmentProblem ? '' : room.segment)}</select>`,'Map room help')}
     <input type="hidden" name="segmentMap" value="${escape(model.map.key)}">
     <input type="hidden" name="selectMap" value="">
-    <p class="muted full" id="segment-source">${segmentMessage()}</p>
-    ${field('Map segment ID',input('segment',room.segment,'number','min="1" max="255"'))}
-    ${field('Door contact',input('door',room.door,'text','list="door-options"'))}
+    <p class="muted full" id="segment-source" aria-live="polite">${segmentMessage()}</p>
+    ${explain('segment','Map segment ID',input('segment',room.segment,'number','min="1" max="255"'),'Segment ID help')}
+    ${explain('door','Door contact',input('door',room.door,'text','list="door-options"'),'Door contact help')}
     <datalist id="door-options">${entityOptions('binary_sensor')}</datalist>
-    ${field('Motion or presence sensors',input('sensors',room.sensors,'text','maxlength="2000"'),true)}
-    ${field('Add sensor',`<input id="sensor-pick" list="presence-options" autocomplete="off"><datalist id="presence-options">${entityOptions('binary_sensor')}${entityOptions('switch')}</datalist>`,true)}
-    ${field('Cleaning mode',select('mode',modes,room.mode))}
-    ${field('Priority',number('priority',0,100))}
-    ${field('Occupied time before cleaning (min)',number('activity',0,1440))}
-    ${field('Vacancy before cleaning (min)',number('vacant',0,1440))}
-    ${field('Minimum interval (h)',number('interval',1,720))}
-    ${checkbox('enabled',room.enabled,'Automatic cleaning')}
+    ${explain('sensors','Motion or presence sensors',input('sensors',room.sensors,'text','maxlength="2000"'),'Presence sensors help',true)}
+    ${explain('picker','Add sensor',`<input id="sensor-pick" list="presence-options" autocomplete="off"><datalist id="presence-options">${entityOptions('binary_sensor')}${entityOptions('switch')}</datalist>`,'Add sensor help',true)}
+    ${explain('mode','Cleaning mode',select('mode',modes,room.mode),'Room mode help')}
+    ${explain('priority','Priority',number('priority',0,100),'Room priority help')}
+    ${explain('activity','Occupied time before cleaning (min)',number('activity',0,1440),'Room activity help')}
+    ${explain('vacancy','Vacancy before cleaning (min)',number('vacant',0,1440),'Room vacancy help')}
+    ${explain('interval','Minimum interval (h)',number('interval',1,720),'Room interval help')}
+    <div class="room-field full">${checkbox('enabled',room.enabled,'Automatic cleaning').replace('<input ','<input aria-describedby="room-help-auto" ')}
+    <small id="room-help-auto">${t('Room automation help')}</small></div>
     </div><div class="actions"><button class="primary">${icon('check')}${t('Save')}</button>${action('Cancel','id="close-edit"')}</div></form>`
 }
 function rooms() {
