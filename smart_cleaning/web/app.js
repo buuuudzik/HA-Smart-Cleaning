@@ -365,6 +365,22 @@ function rooms() {
     <div class="rooms">${model.rooms.map(room => roomCard(room,false)).join('')}</div>`
 }
 
+function queuedRoom(job,index) {
+  const id=escape(job.id)
+  const choices=modes.filter(mode => mode===job.mode || model.settings[mode+'Option'])
+  const move = (direction,label,arrow,disabled) => `<button type="button" class="queue-move"
+    data-queue-move="${id}" data-direction="${direction}" aria-label="${t(label)} · ${escape(job.name)}"
+    title="${t(label)}" ${disabled?'disabled':''}><span aria-hidden="true">${arrow}</span></button>`
+  return `<li class="queue-item">
+    <strong>${escape(job.name)}</strong>
+    <div class="actions">
+      <select aria-label="${t('Cleaning mode')} · ${escape(job.name)}" data-queue-mode="${id}">${options(choices,job.mode)}</select>
+      ${move(-1,'Move up','↑',index===0)}
+      ${move(1,'Move down','↓',index===model.queue.length-1)}
+      ${action('Remove','data-cancel="'+id+'"')}
+    </div>
+  </li>`
+}
 function queue() {
   const job = model.active
   const candidates = model.rooms.filter(room => room.rule.score !== undefined && job?.roomId !== room.id)
@@ -375,7 +391,7 @@ function queue() {
     ${job.dispatchError?`<p class="warn">${escape(job.dispatchError)}</p>`:''}
     ${action('Return to dock','data-stop="'+job.id+'"'+(job.stopRequested?' disabled':''),'robot')}` : t('No active task')}</section>
     <section class="panel"><h2>${t('Pending')}</h2>
-    ${model.queue.length ? `<ol>${model.queue.map(job => `<li><strong>${escape(job.name)}</strong> · ${t(job.mode)} ${action('Remove','data-cancel="'+job.id+'"')}</li>`).join('')}</ol>` : t('No queued rooms')}</section>
+    ${model.queue.length ? `<ol class="pending-queue">${model.queue.map(queuedRoom).join('')}</ol>` : t('No queued rooms')}</section>
     ${candidates.length ? `<section class="panel"><h2>${t('Eligible for automatic cleaning')}</h2>
       <ol>${candidates.map(room => `<li>${escape(room.name)} · ${t(room.mode)} · ${t('Priority')} ${room.priority}</li>`).join('')}</ol></section>` : ''}`
 }
@@ -605,6 +621,7 @@ document.addEventListener('click',event => {
   else if (id) {current='rooms';edit=model.rooms.find(room => room.id===id);render()}
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
+  else if (button.dataset.queueMove) void send('queue-edit',{id:button.dataset.queueMove,direction:Number(button.dataset.direction)})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
   else if (button.dataset.meter) {
     const key=button.dataset.meter
@@ -635,6 +652,15 @@ document.addEventListener('click',event => {
 
 document.addEventListener('change',({target}) => {
   if (target.dataset.schedule) {void changeSchedule(target);return}
+  if (target.dataset.queueMode) {
+    const job=model.queue.find(job=>job.id===target.dataset.queueMode)
+    const value=target.value
+    if (job) {
+      target.value=job.mode
+      if (job.mode!==value) void send('queue-edit',{id:job.id,mode:value})
+    }
+    return
+  }
   const room = target.dataset.room
   if (room) {
     if (target.checked) chosen.add(room)

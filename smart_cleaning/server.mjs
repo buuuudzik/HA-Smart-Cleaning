@@ -603,6 +603,27 @@ async function mutate(action,value) {
       if (jobs.length) log(data,'Rooms queued',jobs.map(job => job.name).join(', '))
       break
     }
+    case 'queue-edit': {
+      const index=data.queue.findIndex(job=>job.id===value.id)
+      if (index<0) throw new Error('Task is no longer waiting in the queue')
+      const job=data.queue[index]
+      if (value.mode !== undefined) {
+        if (!modes.includes(value.mode) || !modeOption(value.mode)) throw new Error('Configure the selected cleaning mode in Settings')
+        if ([data.active,...data.queue].some(other=>other && other!==job && other.roomId===job.roomId && other.mode===value.mode)) {
+          throw new Error('A job with this mode already exists for the room')
+        }
+        job.mode=value.mode
+      } else {
+        const direction=value.direction
+        if (direction!==-1 && direction!==1) throw new Error('Invalid queue direction')
+        const next=index+direction
+        if (next<0 || next>=data.queue.length) break
+        data.queue.splice(index,1)
+        data.queue.splice(next,0,job)
+      }
+      log(data,'Queued task updated',job.name)
+      break
+    }
     case 'cancel': {
       const queued = data.queue.find(job => job.id === value.id)
       if (queued) {

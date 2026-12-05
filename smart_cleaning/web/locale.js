@@ -1,4 +1,9 @@
 const translations = {
+  'Move up':['Przesuń wyżej','Nach oben verschieben'],
+  'Move down':['Przesuń niżej','Nach unten verschieben'],
+  'Queued task updated':['Zmieniono zadanie w kolejce','Wartende Aufgabe aktualisiert'],
+  'Task is no longer waiting in the queue':['Zadanie nie czeka już w kolejce.','Die Aufgabe wartet nicht mehr in der Warteschlange.'],
+  'A job with this mode already exists for the room':['Ten pokój ma już zadanie w tym trybie.','Für diesen Raum gibt es bereits eine Aufgabe mit diesem Modus.'],
   'Room icon':['Ikona pokoju','Raumsymbol'],
   'General room':['Dowolny pokój','Allgemeiner Raum'],
   'Living room':['Salon','Wohnzimmer'],
