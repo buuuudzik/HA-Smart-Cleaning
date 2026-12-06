@@ -1,4 +1,8 @@
 const translations = {
+  'Try resuming paused cleaning once after a robot error':['Spróbuj raz wznowić wstrzymane sprzątanie po błędzie robota','Pausierte Reinigung nach einem Roboterfehler einmal fortsetzen'],
+  'Cleaning resumed after robot error':['Wznowiono sprzątanie po błędzie robota','Reinigung nach Roboterfehler fortgesetzt'],
+  'Resume after robot error requested':['Wysłano polecenie wznowienia po błędzie robota','Fortsetzen nach Roboterfehler angefordert'],
+  'Resume after robot error failed':['Nie udało się wysłać polecenia wznowienia po błędzie robota','Fortsetzen nach Roboterfehler fehlgeschlagen'],
   'Completion inferred from cleaning time and robot status':['Uznano za ukończone na podstawie czasu pracy i stanu robota','Aus Reinigungszeit und Roboterstatus als abgeschlossen gewertet'],
   'Cleaning was interrupted':['Sprzątanie przerwane','Reinigung unterbrochen'],
   'Previous average':['Wcześniejsza średnia','Bisheriger Durchschnitt'],

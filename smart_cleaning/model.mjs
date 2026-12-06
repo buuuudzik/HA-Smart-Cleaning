@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto'
 
 export const modes = ['vacuum', 'mop', 'both', 'vacuumThenMop', 'quick', 'quiet', 'lowEnergy', 'autoMop']
 export const defaults = {
+  resumeAfterError:false,
   vacuum:'', modeEntity:'', vacuumOption:'', mopOption:'', bothOption:'', vacuumThenMopOption:'',
   enabled:false, start:'08:00', end:'21:00', cooldown:3, timeout:90,
   forceQuiet:false, suctionEntity:'', allowRobotSuction:false, quietEnabled:false, quietStart:'19:00', quietEnd:'08:00', quietSuction:0,
@@ -234,6 +235,11 @@ export function progress(data, state, now) {
   const job = data.active
   if (!job?.segmentRequested) return
   if (state === 'cleaning') {
+    if (job.errorAt) {
+      job.errorAt = 0
+      job.reportedFault = false
+      log(data,'Cleaning resumed after robot error',job.name,'info',now)
+    }
     job.startedAt ||= now
     job.runningAt ||= now
     job.stoppedAt = 0
@@ -243,8 +249,11 @@ export function progress(data, state, now) {
     job.runningAt = 0
     if (job.startedAt && state === 'paused') job.paused = true
     if (job.startedAt && (!state || ['unknown','unavailable'].includes(state))) job.observationGap = true
-    if (state === 'error') finish(data,job.startedAt ? 'partial' : 'failed','Robot reported an error',now)
-    else if (ready.has(state) && job.startedAt) job.stoppedAt ||= now
+    if (state === 'error') {
+      job.errorAt ||= now
+      job.reportedFault = true
+    }
+    if (ready.has(state) && (job.startedAt || job.errorAt)) job.stoppedAt ||= now
     else job.stoppedAt = 0
   }
 }
@@ -256,14 +265,21 @@ export function vacuumInterrupted(job,event) {
   return ids === job.vacuum || ids === 'all' || (Array.isArray(ids) && ids.includes(job.vacuum))
 }
 
+export function canResumeAfterError(job,state,settings,now) {
+  return Boolean(settings.resumeAfterError && job?.startedAt && job.errorAt && !job.stopRequested &&
+    !job.resumeAttemptedAt && !job.observationGap && state === 'paused' && now-job.sentAt < settings.timeout*minute)
+}
+
 export function settleStoppedJob(data,now) {
   const job = data.active
   if (!job?.stoppedAt || now-job.stoppedAt < minute) return false
   const end = job.stoppedAt
-  if (job.stopRequested || job.paused) {
+  if (job.stopRequested) {
     finish(data,'partial','Cleaning was interrupted',end)
   } else if (job.reportedFault) {
-    finish(data,'partial','Robot reported an error',end)
+    finish(data,job.startedAt?'partial':'failed','Robot reported an error',end)
+  } else if (job.paused) {
+    finish(data,'partial','Cleaning was interrupted',end)
   } else if (job.startedAt && !job.members && !job.observationGap && job.runningMs >= 3*minute) {
     const matching = data.history.filter(entry => entry.vacuum === job.vacuum &&
       entry.roomId === job.roomId && entry.mode === job.mode)

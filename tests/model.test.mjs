@@ -387,3 +387,27 @@ test('fallback preserves uncertainty for short, grouped, interrupted or disconti
     assert.equal(statistics(data.history)[0].samples,0,scenario)
   }
 })
+
+test('a robot error suspends timing and a recovered run keeps the same room and accumulated duration',async()=>{
+  const {canResumeAfterError,settleStoppedJob}=await import('../smart_cleaning/model.mjs')
+  const data=blank()
+  const vacuum='vacuum.robot'
+  const job=makeJob({id:'living',name:'Living room',segment:3},'both','manual',vacuum,minute)
+  data.active={...job,sentAt:minute,segmentRequested:true}
+  const settings={resumeAfterError:true,timeout:30}
+  progress(data,'cleaning',minute)
+  progress(data,'error',2*minute)
+  assert.equal(data.history.length,0)
+  assert.equal(canResumeAfterError(data.active,'error',settings,3*minute),false)
+  progress(data,'paused',4*minute)
+  assert.equal(canResumeAfterError(data.active,'paused',settings,4*minute),true)
+  assert.equal(canResumeAfterError({...data.active,stopRequested:true},'paused',settings,4*minute),false)
+  assert.equal(canResumeAfterError({...data.active,resumeAttemptedAt:4*minute},'paused',settings,4*minute),false)
+  progress(data,'cleaning',5*minute)
+  assert.equal(canResumeAfterError(data.active,'cleaning',settings,5*minute),false)
+  progress(data,'docked',8*minute)
+  assert.equal(settleStoppedJob(data,9*minute),true)
+  assert.equal(data.history[0].id,job.id)
+  assert.equal(data.history[0].outcome,'completed')
+  assert.equal(data.history[0].duration,4*minute)
+})

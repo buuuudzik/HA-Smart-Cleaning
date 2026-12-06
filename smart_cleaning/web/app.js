@@ -603,6 +603,7 @@ function settings() {
     ${checkbox('quietEnabled',s.quietEnabled,'Use lower suction during quiet hours')}
     ${field('Suction select for Home Assistant areas',input('suctionEntity',s.suctionEntity,'text','list="select-entities"'))}
     ${checkbox('widgetsAdminOnly',s.widgetsAdminOnly,'Administrator-only dashboard cards')}
+    ${checkbox('resumeAfterError',s.resumeAfterError,'Try resuming paused cleaning once after a robot error')}
     ${checkbox('allowRobotSuction',s.allowRobotSuction,'Allow robot suction when a level cannot be set')}
     ${field('Quiet hours start',input('quietStart',s.quietStart,'time','required'))}
     ${field('Quiet hours end',input('quietEnd',s.quietEnd,'time','required'))}
@@ -934,7 +935,7 @@ document.addEventListener('submit',async event => {
   const value=Object.fromEntries(new FormData(form))
   value.enabled=form.elements.enabled.checked
   if (form.id==='room-form') void send('room',{...value,ignoreShortPresence:form.elements.ignoreShortPresence.checked,selectMap:value.selectMap==='yes',id:edit.id},()=>{edit=null})
-  else void send('settings',{...value,quietEnabled:form.elements.quietEnabled.checked,allowRobotSuction:form.elements.allowRobotSuction.checked,widgetsAdminOnly:form.elements.widgetsAdminOnly.checked})
+  else void send('settings',{...value,quietEnabled:form.elements.quietEnabled.checked,resumeAfterError:form.elements.resumeAfterError.checked,allowRobotSuction:form.elements.allowRobotSuction.checked,widgetsAdminOnly:form.elements.widgetsAdminOnly.checked})
 })
 
 header()

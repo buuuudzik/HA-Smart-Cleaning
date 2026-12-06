@@ -5,7 +5,7 @@ import {chmodSync,lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFi
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -324,6 +324,19 @@ async function dispatch(job, now) {
   } finally {dispatching = false}
 }
 
+async function resumeAfterError(job,now) {
+  job.resumeAttemptedAt = now
+  log(data,'Resume after robot error requested',job.name,'info',now)
+  save()
+  dispatching = true
+  try {
+    await call('vacuum','start',{entity_id:job.vacuum})
+  } catch (error) {
+    log(data,'Resume after robot error failed',error.message,'warn')
+    save()
+  } finally {dispatching = false}
+}
+
 function evaluate() {
   const now = Date.now()
   if (!connected || dispatching) return
@@ -332,14 +345,17 @@ function evaluate() {
   const {settings,active} = data
   if (active) {
     active.observedAt = now
-    if (!active.startedAt && now-active.sentAt >= 3*minute) {
+    if (!active.startedAt && !active.errorAt && now-active.sentAt >= 3*minute) {
       finish(data,active.segmentRequested ? 'unverified' : 'failed',active.dispatchError || 'No confirmed cleaning start',now)
       save()
     } else if (settleStoppedJob(data,now)) {
       save()
     } else if (now-active.sentAt >= settings.timeout*minute) {
-      finish(data,active.startedAt ? 'partial' : 'unverified','Monitoring timeout',now)
+      if (active.reportedFault) finish(data,active.startedAt?'partial':'failed','Robot reported an error',now)
+      else finish(data,active.startedAt ? 'partial' : 'unverified','Monitoring timeout',now)
       save()
+    } else if (canResumeAfterError(active,states.get(active.vacuum)?.state,settings,now)) {
+      void resumeAfterError(active,now)
     }
     if (now-persistedAt >= minute) save()
     return
@@ -393,7 +409,7 @@ function readSettings(value) {
     vacuumThenMopOption:text(value.vacuumThenMopOption ?? ''),
     enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
     cooldown:bounded(value.cooldown,0,60),timeout:bounded(value.timeout,5,240),
-    widgetsAdminOnly:value.widgetsAdminOnly === true,forceQuiet:value.forceQuiet === true,allowRobotSuction:value.allowRobotSuction === true,suctionEntity:entity(value.suctionEntity ?? '','select'),
+    resumeAfterError:value.resumeAfterError === true,widgetsAdminOnly:value.widgetsAdminOnly === true,forceQuiet:value.forceQuiet === true,allowRobotSuction:value.allowRobotSuction === true,suctionEntity:entity(value.suctionEntity ?? '','select'),
     quietEnabled:value.quietEnabled === true,quietStart:clock(value.quietStart ?? defaults.quietStart),
     quietEnd:clock(value.quietEnd ?? defaults.quietEnd),quietSuction:bounded(value.quietSuction ?? defaults.quietSuction,0,1),
   }
