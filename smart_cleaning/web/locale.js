@@ -1,4 +1,6 @@
 const translations = {
+  'Operational error sensor (optional)':['Encja błędu robota (opcjonalna)','Roboterfehlersensor (optional)'],
+  'Clear the robot error before cleaning':['Usuń błąd robota przed sprzątaniem','Behebe den Roboterfehler vor der Reinigung'],
   'Vacuum controls':['Sterowanie odkurzaczem','Saugroboter steuern'],
   'Pause cleaning':['Pauza','Pausieren'],
   'Resume cleaning':['Wznów','Fortsetzen'],

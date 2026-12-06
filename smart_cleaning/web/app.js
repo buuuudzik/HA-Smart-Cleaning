@@ -133,6 +133,7 @@ function schedule() {
   return `<section class="panel overview-controls">
     <div class="overview-status">
       <span class="robot-state ${moving?'in-motion':''}">${icon('robot')} <strong>${robot ? t(robot) : '—'}</strong></span>
+      ${model.operationalFault ? `<span class="tag warn" role="status">${t(model.operationalFault)}</span>` : ''}
       <div class="actions robot-controls" role="group" aria-label="${t('Vacuum controls')}">
         ${controls.map(([service,label,glyph])=>action(label,
           `data-robot-control="${service}" ${model.robotControls?.includes(service)?'':'disabled'}`,glyph)).join('')}
@@ -594,6 +595,8 @@ function settings() {
   const modeOptions = model.entities.find(item => item.id === s.modeEntity)?.options || []
   return `<form class="panel" id="settings-form"><div class="fields">
     ${field('Vacuum entity',input('vacuum',s.vacuum,'text','list="vacuum-entities"'))}
+    ${field('Operational error sensor (optional)',input('operationalErrorEntity',s.operationalErrorEntity ?? '','text','list="operational-error-entities"'))}
+    <datalist id="operational-error-entities">${entityOptions('sensor')}</datalist>
     ${field('Cleaning mode entity',input('modeEntity',s.modeEntity,'text','list="select-entities"'))}
     <datalist id="vacuum-entities">${entityOptions('vacuum')}</datalist>
     <datalist id="select-entities">${entityOptions('select')}</datalist>

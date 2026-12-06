@@ -5,7 +5,7 @@ import {chmodSync,lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFi
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError, operationalFault} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -62,6 +62,22 @@ function save() {
   persistedAt = Date.now()
 }
 
+function currentOperationalFault(values=states) {
+  return operationalFault(values.get(data.settings.operationalErrorEntity)?.state)
+}
+
+function monitorVacuum(state,now) {
+  const fault = currentOperationalFault()
+  if (fault && data.active) data.active.operationalFaultLabel = fault.label
+  progress(data,fault ? 'error' : state,now)
+}
+
+function operationalSensorReady() {
+  const id = data.settings.operationalErrorEntity
+  const state = states.get(id)?.state
+  return !id || Boolean(state && !['unknown','unavailable'].includes(state) && !operationalFault(state))
+}
+
 function suspendJobTiming(now) {
   if (data.active?.runningAt) {
     data.active.runningMs = (data.active.runningMs || 0) + Math.max(0,now-data.active.runningAt)
@@ -86,7 +102,7 @@ ha.connect({
     const now = Date.now()
     resumeObservation(data,states,now)
     if (data.active) {
-      progress(data,states.get(data.active.vacuum)?.state,now)
+      monitorVacuum(states.get(data.active.vacuum)?.state,now)
       if (data.active) data.active.observedAt = now
     }
     log(data,'Home Assistant connected')
@@ -136,11 +152,19 @@ ha.connect({
     if (next) states.set(id,next)
     else states.delete(id)
     if (previous === next?.state) return
+    if (id === data.settings.operationalErrorEntity) {
+      const fault = operationalFault(next?.state)
+      if (fault && fault.key !== operationalFault(previous)?.key) {
+        recordFault(data,{entity_id:data.settings.vacuum,error:fault.label,operationalKey:fault.key},now)
+      }
+      if (data.active?.vacuum === data.settings.vacuum) monitorVacuum(states.get(data.active.vacuum)?.state,now)
+      save()
+    }
     if (trackedSensors.has(id)) observe(data,states,now)
     if (id === data.settings.vacuum && ready.has(next?.state) && !ready.has(previous)) data.dockedAt = now
     if (data.active?.vacuum === id) {
       const wasStarted = data.active.startedAt
-      progress(data,next?.state,now)
+      monitorVacuum(next?.state,now)
       if (!wasStarted && data.active?.startedAt) log(data,'Cleaning started',data.active.name)
       if (data.active) data.active.observedAt = now
     }
@@ -219,6 +243,7 @@ async function dispatch(job, now) {
       if (current.get(settings.modeEntity)?.state === option) break
     }
     if (current.get(settings.modeEntity)?.state !== option) throw new Error('Dreame did not confirm the requested mode')
+    if (currentOperationalFault(current) || currentOperationalFault()) throw new Error('Clear the robot error before cleaning')
     if (!ready.has(current.get(job.vacuum)?.state)) throw new Error('Robot is no longer ready')
     const members=jobRooms(job)
     const rooms=members.map(member=>{
@@ -293,6 +318,7 @@ async function dispatch(job, now) {
       }
     }
     if (!connected || data.active!==active) return
+    if (currentOperationalFault(current) || currentOperationalFault()) throw new Error('Clear the robot error before cleaning')
     if (!ready.has(current.get(job.vacuum)?.state)) throw new Error('Robot is no longer ready')
     if (job.source==='auto' && (roomPaused(room,Date.now()) || !room.enabled || !data.settings.enabled ||
         !inWindow(Date.now(),timezone,data.settings.start,data.settings.end) ||
@@ -351,10 +377,10 @@ function evaluate() {
     } else if (settleStoppedJob(data,now)) {
       save()
     } else if (now-active.sentAt >= settings.timeout*minute) {
-      if (active.reportedFault) finish(data,active.startedAt?'partial':'failed','Robot reported an error',now)
+      if (active.reportedFault) finish(data,active.startedAt?'partial':'failed',active.operationalFaultLabel ?? 'Robot reported an error',now)
       else finish(data,active.startedAt ? 'partial' : 'unverified','Monitoring timeout',now)
       save()
-    } else if (canResumeAfterError(active,states.get(active.vacuum)?.state,settings,now)) {
+    } else if (operationalSensorReady() && canResumeAfterError(active,states.get(active.vacuum)?.state,settings,now)) {
       void resumeAfterError(active,now)
     }
     if (now-persistedAt >= minute) save()
@@ -365,7 +391,7 @@ function evaluate() {
     return
   }
   if (now-persistedAt >= minute) save()
-  if (!ready.has(states.get(settings.vacuum)?.state) || now-data.dockedAt < settings.cooldown*minute) return
+  if (currentOperationalFault() || !ready.has(states.get(settings.vacuum)?.state) || now-data.dockedAt < settings.cooldown*minute) return
   const manual = takeQueuedJob(data.queue)
   if (manual) {
     void dispatch(manual,now)
@@ -404,7 +430,7 @@ function clock(value) {
 }
 function readSettings(value) {
   return {
-    vacuum:entity(value.vacuum,'vacuum'),modeEntity:entity(value.modeEntity,'select'),
+    vacuum:entity(value.vacuum,'vacuum'),operationalErrorEntity:entity(value.operationalErrorEntity ?? '','sensor'),modeEntity:entity(value.modeEntity,'select'),
     vacuumOption:text(value.vacuumOption),mopOption:text(value.mopOption),bothOption:text(value.bothOption),
     vacuumThenMopOption:text(value.vacuumThenMopOption ?? ''),
     enabled:value.enabled === true,start:clock(value.start),end:clock(value.end),
@@ -561,7 +587,7 @@ const robotControls = {
 function availableRobotControls() {
   if (!connected || dispatching) return []
   const state = states.get(data.settings.vacuum)?.state
-  return Object.entries(robotControls).filter(([,allowed])=>allowed.includes(state)).map(([service])=>service)
+  return Object.entries(robotControls).filter(([service,allowed])=>allowed.includes(state) && (service !== 'start' || operationalSensorReady())).map(([service])=>service)
 }
 
 function summary(includePlan) {
@@ -574,7 +600,7 @@ function summary(includePlan) {
     floorPlan:includePlan ? data.floorPlan : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
     faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum).slice(0,50),
-    robot:states.get(data.settings.vacuum)?.state,robotControls:availableRobotControls(),queue:data.queue,active:data.active && {...data.active,average},
+    robot:states.get(data.settings.vacuum)?.state,robotControls:availableRobotControls(),operationalFault:connected ? currentOperationalFault()?.label : null,queue:data.queue,active:data.active && {...data.active,average},
     rooms:data.rooms.map(room => ({...room,
       occupancy:presence(room,states),paused:roomPaused(room,now),
       progress:roomProgress(room,data.activity[room.id],now),
@@ -583,7 +609,7 @@ function summary(includePlan) {
       averages:stats.filter(row => row.roomId === room.id && row.samples > 0),
     })),
     history:data.history.slice(0,200).map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job),canConfirm:canConfirmCleaning(job)})),logs:data.logs,stats,
-    entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|select|switch)\./.test(item.entity_id))
+    entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|sensor|select|switch)\./.test(item.entity_id))
       .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
   }
 }

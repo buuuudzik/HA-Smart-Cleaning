@@ -39,6 +39,8 @@ In **Floor plan**, upload or paste a background photo, select a room, mark its c
 
 ## Robot faults
 
+For Matter vacuums, select the robot’s **Operational error** sensor in **Settings → Operational error sensor (optional)**. Active faults appear beside the robot status and block new cleaning jobs. Resume waits until the sensor reports that the fault has cleared.
+
 In **History & logs → Robot faults**, see water issues, full tanks and bins, and other events the Dreame integration reports. For each type, Smart Cleaning shows the count, the last occurrence, and average elapsed time and completed room jobs between occurrences. The averages appear after two observations. Collection starts when the app is running and connected.
 
 ## Quiet hours

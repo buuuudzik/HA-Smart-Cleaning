@@ -277,7 +277,7 @@ export function settleStoppedJob(data,now) {
   if (job.stopRequested) {
     finish(data,'partial','Cleaning was interrupted',end)
   } else if (job.reportedFault) {
-    finish(data,job.startedAt?'partial':'failed','Robot reported an error',end)
+    finish(data,job.startedAt?'partial':'failed',job.operationalFaultLabel ?? 'Robot reported an error',end)
   } else if (job.paused) {
     finish(data,'partial','Cleaning was interrupted',end)
   } else if (job.startedAt && !job.members && !job.observationGap && job.runningMs >= 3*minute) {
@@ -425,15 +425,29 @@ const faultLabels = new Map([
   [12,'Brush fault'],[13,'Brush fault'],[51,'Filter blocked'],[80,'Robot stuck'],[81,'Robot stuck'],
 ])
 
+const operationalFaults = new Map([
+  ['water_tank_empty','Clean water empty'],
+  ['clean_water_tank_empty','Clean water empty'],
+  ['dirty_water_tank_full','Dirty water tank full'],
+  ['water_tank_missing','Clean water tank not installed'],
+])
+
+export function operationalFault(state) {
+  const key = typeof state === 'string' ? state.trim().toLowerCase().replace(/ +/g,'_') : ''
+  if (['','no_error','none','unknown','unavailable','0'].includes(key)) return null
+  return {key,label:operationalFaults.get(key) ?? state}
+}
+
 export function recordFault(data, event, now) {
   const {entity_id:vacuum,code} = event
   const detail = event.error ?? event.warning ?? event.low_water ?? ''
   const numeric = code == null ? null : Number(code)
   if (numeric === 0 || numeric === -1 || (!Number.isInteger(numeric) && !detail)) return
   const waterLabel = [2,3,4,5].includes(numeric) ? 'Clean water empty' : numeric===6 ? 'Clean water tank not installed' : undefined
-  const category = event.low_water !== undefined ? waterLabel : faultLabels.get(numeric)
+  const category = operationalFaults.get(event.operationalKey) ??
+    (event.low_water !== undefined ? waterLabel : faultLabels.get(numeric))
   const label = category ?? (detail || 'Robot reported an error')
-  const id = category ?? (event.low_water === undefined ? String(code ?? detail) : 'low_water:'+String(code ?? detail))
+  const id = category ?? (event.low_water === undefined ? String(code ?? event.operationalKey ?? detail) : 'low_water:'+String(code ?? detail))
   const job = data.active
   const marked = job?.vacuum === vacuum && job.segmentRequested && !job.reportedFault
   if (marked) job.reportedFault = true

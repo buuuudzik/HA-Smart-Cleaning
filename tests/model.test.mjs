@@ -411,3 +411,23 @@ test('a robot error suspends timing and a recovered run keeps the same room and 
   assert.equal(data.history[0].outcome,'completed')
   assert.equal(data.history[0].duration,4*minute)
 })
+
+test('Matter operational errors recognize water faults and clear states',async()=>{
+  const {operationalFault,recordFault,settleStoppedJob}=await import('../smart_cleaning/model.mjs')
+  assert.equal(operationalFault('Water tank empty').label,'Clean water empty')
+  assert.equal(operationalFault('dirty_water_tank_full').label,'Dirty water tank full')
+  for (const state of ['no_error','No error','unknown','unavailable',undefined]) assert.equal(operationalFault(state),null)
+  const data={...blank(),completedCounts:{},faults:[]}
+  const job=makeJob({id:'living',name:'Living room',segment:3},'both','manual','vacuum.robot',minute)
+  data.active={...job,sentAt:minute,segmentRequested:true}
+  progress(data,'cleaning',minute)
+  const fault=operationalFault('water_tank_empty')
+  data.active.operationalFaultLabel=fault.label
+  recordFault(data,{entity_id:job.vacuum,error:fault.label,operationalKey:fault.key},2*minute)
+  progress(data,'error',2*minute)
+  progress(data,'docked',3*minute)
+  settleStoppedJob(data,4*minute)
+  assert.equal(data.faults[0].label,'Clean water empty')
+  assert.equal(data.history[0].reason,'Clean water empty')
+  assert.equal(data.history[0].outcome,'partial')
+})
