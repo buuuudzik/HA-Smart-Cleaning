@@ -207,3 +207,6 @@ li {padding:.3rem}
   .table-value {min-width:0;overflow-wrap:anywhere}
   .table-value button {max-width:100%;min-height:44px;text-align:start}
 }
+
+.robot-controls {gap:.35rem}
+.robot-controls button {min-height:44px;font-size:.86rem}

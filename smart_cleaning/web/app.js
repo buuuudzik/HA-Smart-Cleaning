@@ -3,6 +3,10 @@ import {mountPlan,resetPlan} from './plan.js'
 import {frontendLanguage,supported,translate} from './locale.js'
 
 const icons = {
+  pause:'M9 5v14m6-14v14',
+  play:'m8 5 12 7-12 7z',
+  stop:'M6 6h12v12H6z',
+  dock:'m3 11 9-7 9 7M5 10v10h14V10m-9 10v-6h4v6',
   robot:'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm2 9h8m-7 3h6m-5-8h4',
   rooms:'M3 3h18v18H3zM3 12h9m0-9v5m0 8v5',
   list:'M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1',
@@ -124,9 +128,15 @@ function schedule() {
   const {enabled,start,end,forceQuiet} = model.settings
   const robot = model.connected ? model.robot : 'Offline'
   const moving = robot === 'cleaning' || robot === 'returning'
+  const controls = [[robot==='paused'?'start':'pause',robot==='paused'?'Resume cleaning':'Pause cleaning',robot==='paused'?'play':'pause'],
+    ['stop','Stop cleaning','stop'],['return_to_base','Return to dock','dock']]
   return `<section class="panel overview-controls">
     <div class="overview-status">
       <span class="robot-state ${moving?'in-motion':''}">${icon('robot')} <strong>${robot ? t(robot) : '—'}</strong></span>
+      <div class="actions robot-controls" role="group" aria-label="${t('Vacuum controls')}">
+        ${controls.map(([service,label,glyph])=>action(label,
+          `data-robot-control="${service}" ${model.robotControls?.includes(service)?'':'disabled'}`,glyph)).join('')}
+      </div>
       <span class="overview-queue" aria-label="${t('Pending')}: ${model.queue.length}">${icon('list')} ${t('Pending')} <strong>${model.queue.length}</strong></span>
     </div>
     <div class="overview-schedule">
@@ -775,6 +785,7 @@ document.addEventListener('click',event => {
   else if (remove && confirm(translate('Delete this room?',language))) void send('remove',{id:remove},()=>chosen.delete(remove))
   else if (cancel) void send('cancel',{id:cancel})
   else if (button.dataset.queueMove) void send('queue-edit',{id:button.dataset.queueMove,direction:Number(button.dataset.direction)})
+  else if (button.dataset.robotControl) void send('robot-control',{service:button.dataset.robotControl})
   else if (stop && confirm(translate('Send the robot back to the dock?',language))) void send('stop',{id:stop})
   else if (button.dataset.meter) {
     const key=button.dataset.meter

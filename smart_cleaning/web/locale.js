@@ -1,4 +1,11 @@
 const translations = {
+  'Vacuum controls':['Sterowanie odkurzaczem','Saugroboter steuern'],
+  'Pause cleaning':['Pauza','Pausieren'],
+  'Resume cleaning':['Wznów','Fortsetzen'],
+  'Stop cleaning':['Zatrzymaj','Stoppen'],
+  'Robot action unavailable in its current state':['Ta komenda jest niedostępna w bieżącym stanie odkurzacza','Der Befehl ist im aktuellen Roboterstatus nicht verfügbar'],
+  'Robot command sent':['Wysłano komendę do robota','Roboterbefehl gesendet'],
+  'Robot command failed':['Nie udało się wysłać komendy do robota','Roboterbefehl fehlgeschlagen'],
   'Try resuming paused cleaning once after a robot error':['Spróbuj raz wznowić wstrzymane sprzątanie po błędzie robota','Pausierte Reinigung nach einem Roboterfehler einmal fortsetzen'],
   'Cleaning resumed after robot error':['Wznowiono sprzątanie po błędzie robota','Reinigung nach Roboterfehler fortgesetzt'],
   'Resume after robot error requested':['Wysłano polecenie wznowienia po błędzie robota','Fortsetzen nach Roboterfehler angefordert'],

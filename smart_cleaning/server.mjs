@@ -551,6 +551,19 @@ function canRetryWithRobotSuction(job) {
     job.reason==='Suction control unavailable. Turn off quiet cleaning or allow robot suction in Settings.')
 }
 
+const robotControls = {
+  pause:['cleaning'],
+  start:['paused'],
+  stop:['cleaning','paused','returning'],
+  return_to_base:['cleaning','paused','idle','error'],
+}
+
+function availableRobotControls() {
+  if (!connected || dispatching) return []
+  const state = states.get(data.settings.vacuum)?.state
+  return Object.entries(robotControls).filter(([,allowed])=>allowed.includes(state)).map(([service])=>service)
+}
+
 function summary(includePlan) {
   const now = Date.now()
   const map = currentMap()
@@ -561,7 +574,7 @@ function summary(includePlan) {
     floorPlan:includePlan ? data.floorPlan : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
     faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum).slice(0,50),
-    robot:states.get(data.settings.vacuum)?.state,queue:data.queue,active:data.active && {...data.active,average},
+    robot:states.get(data.settings.vacuum)?.state,robotControls:availableRobotControls(),queue:data.queue,active:data.active && {...data.active,average},
     rooms:data.rooms.map(room => ({...room,
       occupancy:presence(room,states),paused:roomPaused(room,now),
       progress:roomProgress(room,data.activity[room.id],now),
@@ -745,6 +758,23 @@ async function mutate(action,value) {
         data.queue = data.queue.filter(job => job !== queued)
         log(data,'Removed from queue',queued.name)
       }
+      break
+    }
+    case 'robot-control': {
+      const service = value?.service
+      if (!availableRobotControls().includes(service)) throw new Error('Robot action unavailable in its current state')
+      const vacuum = data.settings.vacuum
+      const job = data.active?.vacuum === vacuum ? data.active : null
+      dispatching = true
+      try {
+        await call('vacuum',service,{entity_id:vacuum})
+        if (job && data.active === job && ['stop','return_to_base'].includes(service)) job.stopRequested = true
+        log(data,'Robot command sent',service)
+      } catch (error) {
+        log(data,'Robot command failed',service+' · '+error.message,'warn')
+        save()
+        throw error
+      } finally {dispatching = false}
       break
     }
     case 'stop': {
