@@ -20,12 +20,12 @@ a {color:var(--accent)}
 svg {width:1.12em;height:1.12em;flex:none;vertical-align:-.15em}
 .top {background:var(--paper);border-bottom:1px solid var(--line)}
 .top-inner,main {max-width:1120px;margin:auto;padding-inline:clamp(1rem,4vw,2rem)}
-.top-inner {display:grid;grid-template-columns:1fr auto;align-items:center;gap:.65rem;padding-top:1rem}
+.top-inner {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.65rem;padding-top:1rem}
 .brand {display:inline-flex;align-items:center;gap:.6rem;font-size:1.2rem;font-weight:750;color:var(--ink);text-decoration:none;width:max-content}
 .brand svg {width:2rem;height:2rem;padding:.38rem;background:var(--soft);border-radius:8px;color:var(--accent)}
 .connection,.tag {display:inline-flex;align-items:center;gap:.35rem;border-radius:20px;padding:.2rem .65rem;background:var(--soft);color:var(--accent);font-size:.84rem;font-weight:650}
 .connection[data-online=false],.warn {color:var(--warn)}
-nav {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem;padding-bottom:.4rem}
+nav {grid-column:1/-1;min-width:0;display:flex;flex-wrap:wrap;gap:.25rem;padding-bottom:.4rem}
 nav button,.subnav button {border-color:transparent;background:transparent;color:var(--muted)}
 nav button[aria-current],.subnav button[aria-current] {background:var(--soft);color:var(--accent);font-weight:650}
 .nav-end {display:flex;margin-inline-start:auto;gap:.25rem}
@@ -54,9 +54,10 @@ input[type=checkbox] {accent-color:var(--accent);width:1rem;height:1rem}
 .fields .check {display:flex;align-items:center}
 .fields .check input {width:1rem}
 .full {grid-column:1/-1}
-..history-confirmation {display:grid;gap:.35rem;margin-top:.5rem}
+.history-confirmation {display:grid;gap:.35rem;margin-top:.5rem}
 .history-confirmation small {color:var(--muted)}
-table {overflow:auto}
+.table {position:relative;max-width:100%;overflow-x:auto}
+.table-label {display:none}
 table {border-collapse:collapse;width:100%;text-align:start;font-size:.92rem}
 th,td {padding:.6rem .5rem;border-bottom:1px solid var(--line);text-align:start}
 th {color:var(--muted);font-weight:650}
@@ -66,8 +67,16 @@ li {padding:.3rem}
 #feedback {background:var(--soft);padding:.65rem .8rem;border-radius:8px}
 .coffee {background:#ffe289;color:#3b2b06;border-color:#e4ba51;text-decoration:none}
 @media (max-width:520px) {
-  nav button {padding:.45rem .5rem;font-size:.84rem}
-  .nav-end {margin-inline-start:0}
+  .top-inner,main {padding-inline:.75rem}
+  .top-inner {gap:.4rem;padding-top:.7rem}
+  .brand {font-size:1.04rem;width:auto;gap:.45rem}
+  nav button,.subnav button {min-height:44px;padding:.4rem .5rem;font-size:.88rem}
+  .nav-end {margin-inline-start:0;flex-wrap:wrap}
+  main {padding-block:1rem 2rem}
+  .panel,.room {padding:.75rem}
+  .toolbar > :is(input,select,button),.queue-item select {max-width:100%;min-width:0}
+  .overview-hours {flex-wrap:wrap}
+  .room-cleaning-summary dd {white-space:normal;overflow-wrap:anywhere}
 }
 .rule-meters {display:grid;gap:.45rem;margin-block:.6rem}
 .rule-meter {
@@ -185,3 +194,16 @@ li {padding:.3rem}
 .scene-card p {margin-bottom:.55rem;overflow-wrap:anywhere}
 .scene-rooms label {display:flex;align-items:center;gap:.45rem}
 .scene-form-actions {margin-top:.65rem}
+
+@media (max-width:640px) {
+  .table {overflow:visible}
+  .table table,.table tbody,.table tr {display:block}
+  .table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .table tbody {display:grid;gap:.65rem}
+  .table tr {padding:.65rem;border:1px solid var(--line);border-radius:8px}
+  .table td {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:.6rem;padding:.3rem 0;border:0}
+  .table td:last-child {grid-template-columns:minmax(0,1fr);gap:.2rem;margin-top:.25rem;padding-top:.55rem;border-top:1px solid var(--line)}
+  .table-label {display:block;color:var(--muted);font-weight:650}
+  .table-value {min-width:0;overflow-wrap:anywhere}
+  .table-value button {max-width:100%;min-height:44px;text-align:start}
+}

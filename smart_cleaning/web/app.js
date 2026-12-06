@@ -541,8 +541,12 @@ function queue() {
 }
 function table(headers,rows) {
   if (!rows.length) return `<p class="muted">${t('No records yet')}</p>`
-  return `<div class="table"><table><thead><tr>${headers.map(label => '<th scope="col">'+t(label)+'</th>').join('')}</tr></thead>
-  <tbody>${rows.map(row => '<tr>'+row.map(value => '<td>'+value+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`
+  const labels = headers.map(t)
+  return `<div class="table"><table role="table"><thead role="rowgroup"><tr role="row">${labels.map(label =>
+    `<th scope="col" role="columnheader">${label}</th>`).join('')}</tr></thead>
+  <tbody role="rowgroup">${rows.map(row => `<tr role="row">${row.map((value,index) =>
+    `<td role="cell"><span class="table-label" aria-hidden="true">${labels[index]}</span><div class="table-value">${value}</div></td>`
+  ).join('')}</tr>`).join('')}</tbody></table></div>`
 }
 function history() {
   const tabs = `<div class="subnav">${['History','Statistics','Logs','Robot faults'].map(view => action(view,`data-sub="${view}"${sub===view?' aria-current="page"':''}`)).join('')}</div>`
