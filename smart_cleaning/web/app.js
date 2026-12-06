@@ -3,6 +3,8 @@ import {mountPlan,resetPlan} from './plan.js'
 import {frontendLanguage,supported,translate} from './locale.js'
 
 const icons = {
+  vacuum:'M5 8h14a2 2 0 0 1 2 2v3a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-3a2 2 0 0 1 2-2Zm2 8v2m10-2v2M9 12h6',
+  vacuumMop:'M5 12h14v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Zm2 6v2m10-2v2M15 7a3 3 0 0 1-6 0c0-1.6 3-5 3-5s3 3.4 3 5Z',
   pause:'M9 5v14m6-14v14',
   play:'m8 5 12 7-12 7z',
   stop:'M6 6h12v12H6z',
@@ -218,16 +220,17 @@ function roomPauseControls(room) {
 }
 
 function quickRoomActions(room) {
-  const button = (label,mode,primary=false) => {
+  const button = (label,mode,glyph,primary=false) => {
     const reason = room.segmentProblem || (!model.settings.vacuum || !model.settings.modeEntity || !model.availableModes.includes(mode)
       ? 'Configure the selected cleaning mode in Settings' : '')
-    return action(label,`data-clean-room="${escape(room.id)}" data-clean-mode="${escape(mode)}"
-      ${primary?'class="primary"':''} ${reason?`disabled title="${t(reason)}"`:''}`)
+    return `<button type="button" class="${primary?'primary':''}" data-clean-room="${escape(room.id)}"
+      data-clean-mode="${escape(mode)}" aria-label="${t(label)}"
+      title="${t(label)}${reason?' · '+t(reason):''}" ${reason?'disabled':''}>${icon(glyph)}</button>`
   }
   return `<div class="actions room-quick-actions" role="group" aria-label="${t('Cleaning mode')} · ${escape(room.name)}">
-    ${button('Vacuum now','vacuum',true)}
-    ${button('Vacuum and mop','both')}
-    ${button('Start room default',room.mode)}
+    ${button('Vacuum now','vacuum','vacuum',true)}
+    ${button('Vacuum and mop','both','vacuumMop')}
+    ${button('Start room default',room.mode,'play')}
   </div>`
 }
 
@@ -339,12 +342,20 @@ function queueToolbar() {
     </div>
   </div>`
 }
+let showSceneDetails = false
 function cleaningScenes() {
   const rooms=new Map(model.rooms.map(room=>[room.id,room]))
   return `<section class="panel cleaning-scenes">
-    <div class="room-title"><h2>${t('Cleaning scenes')}</h2>${action('New scene','id="scene-new"','plus')}</div>
-    ${model.scenes.length ? `<div class="scene-grid">${model.scenes.map(scene=>{
+    <div class="room-title"><h2>${t('Cleaning scenes')}</h2><div class="actions">
+      ${model.scenes.length ? action(showSceneDetails?'Hide scene details':'Show scene details',
+        `id="scene-details" aria-controls="scene-list" aria-expanded="${showSceneDetails}"`,'list') : ''}
+      ${action('New scene','id="scene-new"','plus')}
+    </div></div>
+    ${model.scenes.length ? `<div id="scene-list" class="scene-grid${showSceneDetails?'':' scene-grid-compact'}">${model.scenes.map(scene=>{
       const available=scene.ids.every(id=>rooms.has(id) && !rooms.get(id).segmentProblem) && model.availableModes.includes(scene.mode)
+      if (!showSceneDetails) return `<button type="button" class="scene-shortcut" data-scene-run="${escape(scene.id)}"
+        aria-label="${t('Run scene')} · ${escape(scene.name)}" ${available?'':'disabled title="'+t('Check the rooms and mode in this scene.')+'"'}>
+        ${icon('play')}<span>${escape(scene.name)}</span></button>`
       return `<article class="scene-card"><h3>${escape(scene.name)}</h3>
         <p class="muted">${t(scene.mode)} · ${scene.ids.map(id=>rooms.has(id)?escape(rooms.get(id).name):t('Missing room')).join(' → ')}</p>
         ${available?'':`<p class="warn">${t('Check the rooms and mode in this scene.')}</p>`}
@@ -777,7 +788,7 @@ document.addEventListener('click',event => {
   const button = event.target.closest('button[type="button"],#nav button')
   if (!button) return
   const {tab,sub:subtab,edit:id,remove,cancel,stop} = button.dataset
-  if (tab) {current=tab;edit=null;render();if (tab==='floor') void refresh(true)}
+  if (tab) {if (tab!=='overview') showSceneDetails=false;current=tab;edit=null;render();if (tab==='floor') void refresh(true)}
   else if (subtab) {sub=subtab;render()}
   else if (button.id==='add-room') {
     edit={...model.roomDefaults}
@@ -819,6 +830,11 @@ document.addEventListener('click',event => {
   else if (button.dataset.removeSensor) changeSensors(button.dataset.removeSensor,true)
   else if (button.id==='sensor-add') changeSensors(node('sensor-pick').value.trim())
   else if (button.id==='suggest-modes') suggestModes()
+  else if (button.id==='scene-details') {
+    showSceneDetails=!showSceneDetails
+    render()
+    node('scene-details')?.focus()
+  }
   else if (button.id==='scene-new') openScene()
   else if (button.dataset.sceneEdit) openScene(model.scenes.find(scene=>scene.id===button.dataset.sceneEdit))
   else if (button.dataset.sceneRun) void send('scene-run',{id:button.dataset.sceneRun})

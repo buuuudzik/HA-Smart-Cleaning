@@ -1,4 +1,6 @@
 const translations = {
+  'Show scene details':['Pokaż szczegóły','Szenendetails anzeigen'],
+  'Hide scene details':['Ukryj szczegóły','Szenendetails ausblenden'],
   'Operational error sensor (optional)':['Encja błędu robota (opcjonalna)','Roboterfehlersensor (optional)'],
   'Clear the robot error before cleaning':['Usuń błąd robota przed sprzątaniem','Behebe den Roboterfehler vor der Reinigung'],
   'Vacuum controls':['Sterowanie odkurzaczem','Saugroboter steuern'],

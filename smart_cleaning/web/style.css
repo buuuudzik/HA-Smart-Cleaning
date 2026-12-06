@@ -154,7 +154,8 @@ li {padding:.3rem}
 .room-pause .actions {margin-top:.45rem}
 .room-pause > button {justify-self:start}
 .room-quick-actions {margin-top:.65rem;gap:.35rem}
-.room-quick-actions button {font-size:.875rem;padding:.38rem .55rem}
+.room-quick-actions button {min-width:44px;min-height:44px;justify-content:center;padding:.5rem}
+.room-quick-actions svg {width:1.25rem;height:1.25rem}
 .meter-toggle {padding:.1rem .25rem;border-color:transparent;background:transparent;font-weight:700;white-space:nowrap}
 .meter-toggle:hover,.meter-toggle[aria-expanded=true] {border-color:var(--line);background:var(--paper)}
 .room-glyph {color:var(--accent);width:1.15em;height:1.15em}
@@ -210,3 +211,8 @@ li {padding:.3rem}
 
 .robot-controls {gap:.35rem}
 .robot-controls button {min-height:44px;font-size:.86rem}
+
+.scene-grid-compact {display:flex;flex-wrap:wrap;gap:.45rem}
+.scene-shortcut {min-height:44px;min-width:0;max-width:100%;text-align:start;font-weight:650}
+.scene-shortcut span {min-width:0;overflow-wrap:anywhere}
+.scene-shortcut svg {color:var(--accent)}
