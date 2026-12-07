@@ -9,14 +9,13 @@ export function resetPlan() {
   generation++
 }
 
-export function mountPlan({model,node,t,escape,option,send,date,duration,notify}) {
+export function mountPlan({model,node,t,escape,option,send,notify}) {
   const panel = node('floor-plan')
   if (!panel) return
   draft ??= structuredClone(model.floorPlan)
   if (!model.rooms.some(room => room.id === selected)) selected = model.rooms[0]?.id ?? ''
   const canvas = node('plan-canvas')
   const context = canvas.getContext('2d')
-  const statuses = node('plan-route')
   const names = new Map(model.rooms.map(room=>[room.id,room.name]))
   const visits = model.route.visits
   const picker = node('plan-room')
@@ -178,10 +177,5 @@ export function mountPlan({model,node,t,escape,option,send,date,duration,notify}
     const saved=draft
     void send('floor-plan',saved,()=>resetPlan())
   }
-  statuses.innerHTML=visits.length ? `<ol>${visits.map(visit=>`<li><strong>${escape(visit.name)}</strong> · ${visit.active?t('Cleaning now')+' · ':''}${t(visit.mode)} ·
-    ${visit.estimated ? duration(visit.estimated) : t('No duration estimate')}
-    ${visit.finish ? ' · '+t('Estimated finish')+' '+date(visit.finish) : ''}
-    ${visit.provisional ? ' · '+t('Automatic candidate') : ''}</li>`).join('')}</ol>
-    <p><strong>${t('Estimated finish')}</strong> · ${model.route.finish?date(model.route.finish):t('No finish estimate')}</p>` : `<p>${t('No queued rooms')}</p>`
   loadBackground()
 }

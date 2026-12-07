@@ -351,7 +351,8 @@ function cleaningScenes() {
         `id="scene-details" aria-controls="scene-list" aria-expanded="${showSceneDetails}"`,'list') : ''}
       ${action('New scene','id="scene-new"','plus')}
     </div></div>
-    ${model.scenes.length ? `<div id="scene-list" class="scene-grid${showSceneDetails?'':' scene-grid-compact'}">${model.scenes.map(scene=>{
+    ${model.scenes.length ? `<div id="scene-list">${pagedList('scenes',model.scenes,itemName,items=>
+      `<div class="scene-grid${showSceneDetails?'':' scene-grid-compact'}">${items.map(({item:scene})=>{
       const available=scene.ids.every(id=>rooms.has(id) && !rooms.get(id).segmentProblem) && model.availableModes.includes(scene.mode)
       if (!showSceneDetails) return `<button type="button" class="scene-shortcut" data-scene-run="${escape(scene.id)}"
         aria-label="${t('Run scene')} · ${escape(scene.name)}" ${available?'':'disabled title="'+t('Check the rooms and mode in this scene.')+'"'}>
@@ -363,7 +364,7 @@ function cleaningScenes() {
           ${action('Run scene',`class="primary" data-scene-run="${escape(scene.id)}" ${available?'':'disabled'}`,'robot')}
           ${action('Edit',`data-scene-edit="${escape(scene.id)}"`,'settings')}
         </div></article>`
-    }).join('')}</div>` : `<p class="muted">${t('Save a set of rooms and a cleaning mode to run it with one click.')}</p>`}
+    }).join('')}</div>`)}</div>` : `<p class="muted">${t('Save a set of rooms and a cleaning mode to run it with one click.')}</p>`}
     <dialog id="scene-editor" class="queue-order-dialog" aria-labelledby="scene-title"></dialog>
   </section>`
 }
@@ -412,7 +413,7 @@ function overview() {
   ${cleaningScenes()}
   ${model.active?.startedAt ? `<section class="panel"><h2>${t('Cleaning now')} · ${escape(model.active.name)}</h2>${jobProgress(model.active)}</section>` : ''}
   ${model.rooms.length ? `<section class="panel"><h2>${t('Select rooms to clean')}</h2>
-  <div class="rooms">${model.rooms.map(room => roomCard(room,true)).join('')}</div>
+  ${roomList('overview-rooms',true)}
   ${queueToolbar()}
   <dialog id="queue-order" class="queue-order-dialog" aria-labelledby="queue-order-title">
     <h2 id="queue-order-title">${t('Room cleaning order')}</h2>
@@ -526,9 +527,14 @@ function roomEditor() {
     <small id="room-help-auto">${t('Room automation help')}</small></div>
     </div><div class="actions"><button class="primary">${icon('check')}${t('Save')}</button>${action('Cancel','id="close-edit"')}</div></form>`
 }
+function roomList(id,pick) {
+  return pagedList(id,model.rooms,itemName,items=>
+    `<div class="rooms">${items.map(({item})=>roomCard(item,pick)).join('')}</div>`)
+}
+
 function rooms() {
   return `${edit ? roomEditor() : `<div class="toolbar">${action('Add room','id="add-room" class="primary"','plus')}</div>`}
-    <div class="rooms">${model.rooms.map(room => roomCard(room,false)).join('')}</div>`
+    ${roomList('rooms',false)}`
 }
 
 function queuedRoom(job,index) {
@@ -557,10 +563,52 @@ function queue() {
     ${job.dispatchError?`<p class="warn">${escape(job.dispatchError)}</p>`:''}
     ${action('Return to dock','data-stop="'+job.id+'"'+(job.stopRequested?' disabled':''),'robot')}` : t('No active task')}</section>
     <section class="panel"><h2>${t('Pending')}</h2>
-    ${model.queue.length ? `<ol class="pending-queue">${model.queue.map(queuedRoom).join('')}</ol>` : t('No queued rooms')}</section>
+    ${model.queue.length ? pagedList('queue',model.queue,itemName,items=>
+      `<ol class="pending-queue">${items.map(({item,index})=>queuedRoom(item,index)).join('')}</ol>`) : t('No queued rooms')}</section>
     ${candidates.length ? `<section class="panel"><h2>${t('Eligible for automatic cleaning')}</h2>
-      <ol>${candidates.map(room => `<li>${escape(room.name)} · ${t(room.mode)} · ${t('Priority')} ${room.priority}</li>`).join('')}</ol></section>` : ''}`
+       ${pagedList('automatic-queue',candidates,itemName,(items,start)=>
+        `<ol start="${start+1}">${items.map(({item:room})=>`<li>${escape(room.name)} · ${t(room.mode)} · ${t('Priority')} ${room.priority}</li>`).join('')}</ol>`)}</section>` : ''}`
 }
+const listPageSize = 20
+const listStates = new Map()
+const listRenderers = new Map()
+
+function searchText(value) {
+  return String(value ?? '').toLocaleLowerCase(language)
+    .normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ł','l')
+}
+
+function pagedList(id, entries, names, renderItems, empty='No records yet') {
+  if (!listStates.has(id)) listStates.set(id,{query:'',page:0})
+  const state = listStates.get(id)
+  const renderResults = () => {
+    const query = searchText(state.query.trim())
+    const matches = entries.map((item,index)=>({item,index}))
+      .filter(({item})=>!query || names(item).some(value=>searchText(value).includes(query)))
+    const pages = Math.ceil(matches.length/listPageSize)
+    state.page = Math.max(0,Math.min(state.page,pages-1))
+    const start = state.page*listPageSize
+    const visible = matches.slice(start,start+listPageSize)
+    const number = new Intl.NumberFormat(language)
+    const navigation = pages>1 ? `<div class="actions pagination">
+      ${action('Previous page',`data-list-page="${id}" data-step="-1" ${state.page===0?'disabled':''}`)}
+      <span class="muted">${number.format(start+1)}–${number.format(start+visible.length)} / ${number.format(matches.length)}</span>
+      ${action('Next page',`data-list-page="${id}" data-step="1" ${state.page===pages-1?'disabled':''}`)}
+    </div>` : ''
+    return (visible.length ? renderItems(visible,start) :
+      `<p class="muted">${t(query?'No matching entries':empty)}</p>`)+navigation
+  }
+  listRenderers.set(id,renderResults)
+  return `<div class="toolbar"><input type="search" data-list-search="${id}" value="${escape(state.query)}"
+    placeholder="${t('Search by name')}" aria-label="${t('Search by name')}" aria-controls="list-${id}"></div>
+    <div id="list-${id}">${renderResults()}</div>`
+}
+
+const itemName = item => [item.name]
+function pagedTable(id,headers,entries,names,row) {
+  return pagedList(id,entries,names,items=>table(headers,items.map(({item})=>row(item))))
+}
+
 function table(headers,rows) {
   if (!rows.length) return `<p class="muted">${t('No records yet')}</p>`
   const labels = headers.map(t)
@@ -582,22 +630,23 @@ function history() {
       const [unit,divisor] = ms>=86400000 ? ['day',86400000] : ms>=3600000 ? ['hour',3600000] : ['minute',60000]
       return new Intl.NumberFormat(language,{style:'unit',unit,maximumFractionDigits:1}).format(ms/divisor)
     }
-    content = table(['Robot faults','Occurrences','Mean time between faults','Mean cleanings between faults','Last seen'],
-      model.faults.map(item=>[t(item.label),item.count,item.averageTime===null?'—':interval(item.averageTime),
-        item.averageJobs===null?'—':number.format(item.averageJobs),date(item.latest)]))+
-      table(['Time','Robot faults','Code','Reason'],model.faultHistory.map(item=>[date(item.at),t(item.label),escape(item.code ?? '—'),escape(item.detail)]))
+    content = pagedTable('faults',['Robot faults','Occurrences','Mean time between faults','Mean cleanings between faults','Last seen'],
+      model.faults,item=>[item.label,translate(item.label,language)],item=>[t(item.label),item.count,item.averageTime===null?'—':interval(item.averageTime),
+        item.averageJobs===null?'—':number.format(item.averageJobs),date(item.latest)])+
+      pagedTable('fault-history',['Time','Robot faults','Code','Reason'],model.faultHistory,
+        item=>[item.label,translate(item.label,language),item.detail],item=>[date(item.at),t(item.label),escape(item.code ?? '—'),escape(item.detail)])
   } else if (sub==='Logs') {
     content = `<div class="toolbar"><select id="log-filter" aria-label="${t('Logs')}">${option('',t('All levels'),logFilter)}${option('warn',t('Warnings'),logFilter)}</select></div>`+
-      table(['Time','Result','Reason'],model.logs.filter(item => !logFilter || item.level===logFilter)
-        .map(item => [date(item.at),`<span class="${item.level==='warn'?'warn':''}">${t(item.message)}</span>`,escape(item.detail)]))
+      pagedTable('logs',['Time','Result','Reason'],model.logs.filter(item => !logFilter || item.level===logFilter),
+        item=>[item.message,translate(item.message,language),item.detail],item => [date(item.at),`<span class="${item.level==='warn'?'warn':''}">${t(item.message)}</span>`,escape(item.detail)])
   } else if (sub==='Statistics') {
     content = `<p class="muted">${t('Preparing to leave the dock for cleaning can take up to 2.5 minutes. This time is included in route estimates.')}</p>` +
-      filter + table(['Room','Cleaning mode',...results,'Average','Measured runs'],model.stats.filter(item => !roomFilter || item.roomId===roomFilter)
-      .map(item => [escape(item.name),t(item.mode),...results.map(result => item[result]),duration(item.average),item.samples]))
+      filter + pagedTable('statistics',['Room','Cleaning mode',...results,'Average','Measured runs'],
+      model.stats.filter(item => !roomFilter || item.roomId===roomFilter),itemName,item => [escape(item.name),t(item.mode),...results.map(result => item[result]),duration(item.average),item.samples])
   } else {
-    content = filter + table(['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
-      .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter))
-      .map(item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.priorAverage ? `<br><small>${t('Previous average')} · ${duration(item.priorAverage)}</small>` : '')+confirmCleaningActions(item)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')]))
+    content = filter + pagedTable('history',['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
+      .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter)),
+      itemName,item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.priorAverage ? `<br><small>${t('Previous average')} · ${duration(item.priorAverage)}</small>` : '')+confirmCleaningActions(item)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')])
   }
   return tabs+`<section class="panel">${content}</section>`
 }
@@ -696,6 +745,12 @@ function guide() {
 
 function floor() {
   if (!model.floorPlan) return ''
+  const {visits,finish} = model.route
+  const route = pagedList('floor-route',visits,itemName,(items,start)=>`<ol start="${start+1}">
+    ${items.map(({item:visit})=>`<li><strong>${escape(visit.name)}</strong> · ${visit.active?t('Cleaning now')+' · ':''}${t(visit.mode)} ·
+      ${visit.estimated ? duration(visit.estimated) : t('No duration estimate')}
+      ${visit.finish ? ' · '+t('Estimated finish')+' '+date(visit.finish) : ''}
+      ${visit.provisional ? ' · '+t('Automatic candidate') : ''}</li>`).join('')}</ol>`,'No queued rooms')
   return `<section class="panel" id="floor-plan" tabindex="0">
     <div class="toolbar">
       ${field('Room',`<select id="plan-room"></select>`)}
@@ -710,7 +765,8 @@ function floor() {
       ${action('Remove outline','id="plan-remove"')}
       ${action('Save floor plan','id="plan-save" class="primary"','check')}
     </div></section>
-    <section class="panel"><h2>${t('Cleaning order and estimates')}</h2><div id="plan-route"></div></section>`
+    <section class="panel"><h2>${t('Cleaning order and estimates')}</h2>${route}
+      ${visits.length ? `<p><strong>${t('Estimated finish')}</strong> · ${finish?date(finish):t('No finish estimate')}</p>` : ''}</section>`
 }
 
 function fitFloorPlan() {
@@ -725,6 +781,7 @@ window.addEventListener('resize',fitFloorPlan)
 function render() {
   header()
   if (!model) return
+  listRenderers.clear()
   const screens = {overview,rooms,floor,queue,history,widgets,settings,guide}
   node('view').innerHTML = `<h1>${t(tabs.find(([key]) => key===current)[1])}</h1>`+screens[current]()
   if (current==='widgets') {
@@ -734,7 +791,7 @@ function render() {
   }
   if (current==='floor') {
     fitFloorPlan()
-    mountPlan({model,node,t,escape,option,send,date,duration,notify})
+    mountPlan({model,node,t,escape,option,send,notify})
   }
 }
 
@@ -791,6 +848,15 @@ document.addEventListener('click',event => {
   const {tab,sub:subtab,edit:id,remove,cancel,stop} = button.dataset
   if (tab) {if (tab!=='overview') showSceneDetails=false;current=tab;edit=null;render();if (tab==='floor') void refresh(true)}
   else if (subtab) {sub=subtab;render()}
+  else if (button.dataset.listPage) {
+    const id = button.dataset.listPage
+    listStates.get(id).page += Number(button.dataset.step)
+    const results = node('list-'+id)
+    results.innerHTML = listRenderers.get(id)()
+    const next = results.querySelector(`[data-step="${button.dataset.step}"]:enabled`) ??
+      results.querySelector('button[data-step]:enabled')
+    next?.focus()
+  }
   else if (button.id==='add-room') {
     edit={...model.roomDefaults}
     render()
@@ -900,9 +966,12 @@ document.addEventListener('change',({target}) => {
     localStorage.setItem('smart-cleaning-language',preference)
     language=languageFor()
     render()
-  } else if (target.id==='room-filter') {roomFilter=target.value;render()}
-  else if (target.id==='result-filter') {resultFilter=target.value;render()}
-  else if (target.id==='log-filter') {logFilter=target.value;render()}
+  } else if (target.id==='room-filter') {
+    roomFilter=target.value
+    for (const id of ['history','statistics']) if (listStates.has(id)) listStates.get(id).page=0
+    render()
+  } else if (target.id==='result-filter') {resultFilter=target.value;listStates.get('history').page=0;render()}
+  else if (target.id==='log-filter') {logFilter=target.value;listStates.get('logs').page=0;render()}
   else if (target.name==='mode' && current==='overview' && !target.closest('#scene-form')) mode=target.value
 })
 
@@ -932,6 +1001,12 @@ function suggestModes() {
 }
 
 document.addEventListener('input',({target}) => {
+  const list = target.dataset.listSearch
+  if (list) {
+    Object.assign(listStates.get(list),{query:target.value,page:0})
+    node('list-'+list).innerHTML = listRenderers.get(list)()
+    return
+  }
   if (target.form?.id === 'room-form' && target.name==='segment') target.form.elements.selectMap.value=''
   if (target.form?.id !== 'settings-form') return
   target.form.dataset.dirty='true'

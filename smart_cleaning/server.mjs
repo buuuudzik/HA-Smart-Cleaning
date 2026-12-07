@@ -599,7 +599,7 @@ function summary(includePlan) {
   return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,scenes:data.scenes,map,segments:map.segments,availableModes:modes.filter(mode=>modeOption(mode)),
     floorPlan:includePlan ? data.floorPlan : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
-    faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum).slice(0,50),
+    faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum),
     robot:states.get(data.settings.vacuum)?.state,robotControls:availableRobotControls(),operationalFault:connected ? currentOperationalFault()?.label : null,queue:data.queue,active:data.active && {...data.active,average},
     rooms:data.rooms.map(room => ({...room,
       occupancy:presence(room,states),paused:roomPaused(room,now),
@@ -608,7 +608,7 @@ function summary(includePlan) {
       ...cleaningHistory.get(room.id),
       averages:stats.filter(row => row.roomId === room.id && row.samples > 0),
     })),
-    history:data.history.slice(0,200).map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job),canConfirm:canConfirmCleaning(job)})),logs:data.logs,stats,
+    history:data.history.map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job),canConfirm:canConfirmCleaning(job)})),logs:data.logs,stats,
     entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|sensor|select|switch)\./.test(item.entity_id))
       .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
   }

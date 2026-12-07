@@ -42,6 +42,7 @@ h3 {font-size:1rem;margin-bottom:.4rem}
 .muted,small,label span {color:var(--muted)}
 .actions,.toolbar,.subnav,.room-title {display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
 .toolbar,.subnav {margin-bottom:1rem}
+.pagination {margin-top:1rem}
 .room-title {justify-content:space-between;margin-bottom:.75rem}
 .room-title h3 {margin:0}
 .room label {display:flex;gap:.55rem;align-items:center}
