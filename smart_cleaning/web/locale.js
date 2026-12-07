@@ -314,6 +314,10 @@ const translations = {
   'No queued rooms':['Brak pokojów w kolejce','Keine Räume in der Warteschlange'],
   'History':['Historia','Verlauf'],
   'Statistics':['Statystyki','Statistik'],
+  'Preparing to leave the dock for cleaning can take up to 2.5 minutes. This time is included in route estimates.':[
+    'Przygotowanie do wyjazdu ze stacji na sprzątanie może potrwać do 2,5 minuty. Ten czas jest uwzględniony w prognozie trasy.',
+    'Die Vorbereitung auf die Abfahrt von der Station zur Reinigung kann bis zu 2,5 Minuten dauern. Diese Zeit ist in der Routenprognose berücksichtigt.',
+  ],
   'Logs':['Logi','Protokoll'],
   'Room':['Pokój','Raum'],
   'Result':['Wynik','Ergebnis'],

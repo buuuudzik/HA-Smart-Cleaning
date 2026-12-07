@@ -591,7 +591,8 @@ function history() {
       table(['Time','Result','Reason'],model.logs.filter(item => !logFilter || item.level===logFilter)
         .map(item => [date(item.at),`<span class="${item.level==='warn'?'warn':''}">${t(item.message)}</span>`,escape(item.detail)]))
   } else if (sub==='Statistics') {
-    content = filter + table(['Room','Cleaning mode',...results,'Average','Measured runs'],model.stats.filter(item => !roomFilter || item.roomId===roomFilter)
+    content = `<p class="muted">${t('Preparing to leave the dock for cleaning can take up to 2.5 minutes. This time is included in route estimates.')}</p>` +
+      filter + table(['Room','Cleaning mode',...results,'Average','Measured runs'],model.stats.filter(item => !roomFilter || item.roomId===roomFilter)
       .map(item => [escape(item.name),t(item.mode),...results.map(result => item[result]),duration(item.average),item.samples]))
   } else {
     content = filter + table(['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history

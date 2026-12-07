@@ -412,7 +412,8 @@ export function estimateRoute(data, stats, map, now, zone, connected, robotReady
     const estimated = stats.find(row=>row.roomId===job.roomId && row.mode===job.mode)?.average ?? 0
     const elapsed = job===active ? (job.runningMs ?? 0)+(job.runningAt?Math.max(0,now-job.runningAt):0) : 0
     if (!estimated || elapsed>=estimated) finish=null
-    if (finish !== null) finish += estimated-elapsed+(index ? data.settings.cooldown*minute : 0)
+    const preparation = job === active ? 0 : 2.5*minute
+    if (finish !== null) finish += estimated-elapsed+preparation+(index ? data.settings.cooldown*minute : 0)
     return {roomId:job.roomId,name:job.name,mode:job.mode,active:activeJobs.includes(job),provisional:job.provisional,estimated,finish}
   })
   return {visits,finish:visits.length ? finish : null}

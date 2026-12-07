@@ -120,7 +120,7 @@ test('Dreame catalog detects deleted segments and distinguishes another map and 
   assert.equal(segmentProblem({segment:2},dreameMap(undefined)),'')
 })
 
-test('route estimates follow the manual queue and include inter-room dock cooldown', async () => {
+test('route estimates follow the manual queue and include departure preparation and inter-room dock cooldown', async () => {
   const {estimateRoute} = await import('../smart_cleaning/model.mjs')
   const data = blank()
   data.rooms=[{id:'one',segment:1},{id:'two',segment:2}]
@@ -128,7 +128,8 @@ test('route estimates follow the manual queue and include inter-room dock cooldo
   const stats=data.rooms.map(room=>({roomId:room.id,mode:'vacuum',average:10*minute}))
   const route=estimateRoute(data,stats,{known:false},minute,'UTC',true,true,0,new Map())
   assert.deepEqual(route.visits.map(item=>item.roomId),['one','two'])
-  assert.equal(route.finish,24*minute)
+  assert.deepEqual(route.visits.map(item=>item.finish),[13.5*minute,29*minute])
+  assert.equal(route.finish,29*minute)
   assert.equal(estimateRoute(data,stats.slice(0,1),{known:false},minute,'UTC',true,true,0,new Map()).finish,null)
 })
 
