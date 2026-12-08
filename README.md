@@ -49,6 +49,8 @@ In **Settings → Quiet hours**, enable lower suction and set the start and end 
 
 ## Dashboard cards
 
+Reload the dashboard after an add-on update to load the latest installed cards. If your dashboard resource URL ends in `?v=…`, replace it once with `/local/smart-cleaning/dashboard-card.js`.
+
 Open **Smart Cleaning → Dashboard cards** for interactive demos and copyable card configurations. In Home Assistant, add the displayed resource URL as a **JavaScript module** under **Settings → Dashboards → Resources**. Then add a **Manual** card and paste the YAML from Smart Cleaning. If Resources is hidden, enable Advanced Mode in your Home Assistant profile. Administrator controls use Home Assistant app ingress. To enable read-only system and room cards for standard users, start the updated app (or use **Reinstall card file**), add the following top-level entry to Home Assistant’s `configuration.yaml`, then restart Home Assistant Core:
 
 ```yaml

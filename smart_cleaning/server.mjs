@@ -1,8 +1,8 @@
 import http from 'node:http'
 import {setTimeout as wait} from 'node:timers/promises'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {chmodSync,lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
-import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
+import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
 import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError, operationalFault, rateCleaning, cleaningPlanning, applyCleaningSuggestion} from './model.mjs'
@@ -39,17 +39,30 @@ const cardFile = new URL('web/dashboard-card.js',import.meta.url)
 
 async function installCards() {
   await mkdir(cardPath,{recursive:true})
-  const destination = join(cardPath,'dashboard-card.js')
-  const temporary = destination+'.'+randomUUID()+'.tmp'
-  await copyFile(cardFile,temporary)
-  await rename(temporary,destination)
+  const card = await readFile(cardFile)
+  const version = createHash('sha256').update(card).digest('hex').slice(0,16)
+  const atomic = async (target,body) => {
+    const temporary = target+'.'+randomUUID()+'.tmp'
+    try {
+      await writeFile(temporary,body,{flag:'wx'})
+      await rename(temporary,target)
+    } finally {
+      await rm(temporary,{force:true})
+    }
+  }
+  await atomic(join(cardPath,'card-'+version+'.js'),card)
+  await atomic(join(cardPath,'version.json'),JSON.stringify({version}))
+  await atomic(join(cardPath,'dashboard-card.js'),`const response = await fetch(new URL('./version.json',import.meta.url),{cache:'no-store'})
+if (!response.ok) throw new Error('Smart Cleaning dashboard assets are unavailable')
+const {version} = await response.json()
+if (!/^[a-f0-9]{16}$/.test(version)) throw new Error('Invalid Smart Cleaning dashboard version')
+await import(new URL('./card-' + version + '.js',import.meta.url).href)
+`)
   const integration = join(home,'custom_components','smart_cleaning')
   await mkdir(integration,{recursive:true})
   for (const filename of ['manifest.json','__init__.py']) {
-    const target = join(integration,filename)
-    const staging = target+'.'+randomUUID()+'.tmp'
-    await copyFile(new URL('custom_components/smart_cleaning/'+filename,import.meta.url),staging)
-    await rename(staging,target)
+    await atomic(join(integration,filename),
+      await readFile(new URL('custom_components/smart_cleaning/'+filename,import.meta.url)))
   }
 }
 if (process.env.SUPERVISOR_TOKEN) installCards().catch(error=>{

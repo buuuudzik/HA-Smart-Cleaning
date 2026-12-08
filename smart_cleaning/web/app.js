@@ -743,7 +743,7 @@ function settings() {
 }
 
 function widgets() {
-  const resource='/local/smart-cleaning/dashboard-card.js?v='+model.version
+  const resource='/local/smart-cleaning/dashboard-card.js'
   const room=model.rooms.find(room=>room.id===widgetRoom) ?? model.rooms[0]
   const yamlSystem='type: custom:smart-cleaning-card'
   const yamlRoom='type: custom:smart-cleaning-room-card\nroom_id: '+JSON.stringify(room?.id ?? 'your-room-id')

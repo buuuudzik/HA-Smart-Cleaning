@@ -1,5 +1,5 @@
 name: Smart Cleaning
-version: "0.1.44"
+version: "0.1.45"
 slug: smart_cleaning
 description: Presence-aware room cleaning, Dreame queue and per-room statistics
 url: https://github.com/buuuudzik/HA-Smart-Cleaning
