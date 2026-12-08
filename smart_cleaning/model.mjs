@@ -330,11 +330,18 @@ export function confirmCleaning(data, id, mode, now) {
 }
 
 const feedbackOptions = ['needed','tooFrequent']
-const feedbackPeriod = 90 * 24 * 60 * minute
+const ratingPeriod = 24 * 60 * minute
+const feedbackPeriod = 90 * ratingPeriod
 
-export function rateCleaning(data,id,rating) {
+export function canRateCleaning(job,now) {
+  return job?.outcome === 'completed' && Number.isFinite(job.finishedAt) &&
+    now >= job.finishedAt && now - job.finishedAt < ratingPeriod
+}
+
+export function rateCleaning(data,id,rating,now=Date.now()) {
   const job = data.history.find(entry => entry.id === id)
   if (job?.outcome !== 'completed') throw new Error('Only completed cleanings can be rated')
+  if (!canRateCleaning(job,now)) throw new Error('Ratings can only be changed within 24 hours of completion')
   if (rating === null) delete job.rating
   else if (feedbackOptions.includes(rating)) job.rating = rating
   else throw new Error('Invalid cleaning rating')

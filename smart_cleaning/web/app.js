@@ -111,12 +111,18 @@ const cleaningRatings = {needed:'Needed',tooFrequent:'Too frequent / unnecessary
 
 function cleaningRatingActions(item) {
   if (item.outcome !== 'completed') return '—'
+  const rating = cleaningRatings[item.rating]
+  const saved = rating ? `<small class="saved-cleaning-rating">${t(rating)}</small>` : ''
+  if (!item.canRate) return saved || '—'
   const attrs = `data-rate-cleaning="${escape(item.id)}"`
-  return `<div class="actions cleaning-ratings" role="group" aria-label="${t('Rate cleaning need')}">
-    ${Object.entries(cleaningRatings).map(([rating,label]) =>
-      action(label,`${attrs} data-rating="${rating}" aria-pressed="${item.rating===rating}"`,rating==='needed'?'check':'clock')).join('')}
-    ${item.rating ? action('Clear rating',`${attrs} data-rating=""`) : ''}
-  </div>`
+  return `${saved}<details class="cleaning-rating-menu" data-rating-for="${escape(item.id)}">
+    <summary class="button">${t('Rate')}</summary>
+    <div class="actions cleaning-ratings" role="group" aria-label="${t('Rate cleaning need')}">
+      ${Object.entries(cleaningRatings).map(([rating,label]) =>
+        action(label,`${attrs} data-rating="${rating}" aria-pressed="${item.rating===rating}"`,rating==='needed'?'check':'clock')).join('')}
+      ${item.rating ? action('Clear rating',`${attrs} data-rating=""`) : ''}
+    </div>
+  </details>`
 }
 function jobProgress(job) {
   if (!job?.startedAt) return ''
@@ -852,7 +858,7 @@ async function refresh(force=false) {
   const nextLanguage = languageFor()
   const changed = language !== nextLanguage
   language = nextLanguage
-  const editing = node('scene-editor')?.open || node('queue-order')?.open || current==='widgets' || edit || node('floor-plan')?.dataset.loading || schedulePending.size || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
+  const editing = node('view').querySelector('.cleaning-rating-menu[open]') || node('scene-editor')?.open || node('queue-order')?.open || current==='widgets' || edit || node('floor-plan')?.dataset.loading || schedulePending.size || node('settings-form')?.dataset.dirty || node('restore-form')?.elements.backup.files.length || node('view').contains(document.activeElement)
   const roomForm=node('room-form')
   if (roomForm && model?.map && JSON.stringify(previous?.map) !== JSON.stringify(model.map)) {
     const {segment,segmentMap,selectMap}=roomForm.elements
@@ -863,6 +869,16 @@ async function refresh(force=false) {
   if (force || !previous || (!editing && (changed || JSON.stringify(previous) !== JSON.stringify(model) || (current==='queue' && model?.active)))) render()
   else {
     if (node('connection').dataset.online !== String(online)) header()
+    const ratingMenus = node('view').querySelectorAll('[data-rating-for]')
+    if (ratingMenus.length) {
+      const rateable = new Set(model.history.filter(job => job.canRate).map(job => job.id))
+      for (const menu of ratingMenus) {
+        if (!rateable.has(menu.dataset.ratingFor)) {
+          if (menu.previousElementSibling?.classList.contains('saved-cleaning-rating')) menu.remove()
+          else menu.replaceWith(document.createTextNode('—'))
+        }
+      }
+    }
     for (const field of node('view').querySelectorAll('[data-last-cleaning]')) {
       const elapsed=timeSince(Number(field.dataset.lastCleaning))
       if (field.textContent!==elapsed) field.textContent=elapsed

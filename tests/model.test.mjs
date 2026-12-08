@@ -436,18 +436,28 @@ test('Matter operational errors recognize water faults and clear states',async()
   assert.equal(data.history[0].outcome,'partial')
 })
 
-test('completed room cleaning ratings can be set, edited and cleared without changing the outcome',async () => {
-  const {rateCleaning} = await import('../smart_cleaning/model.mjs')
-  const data = blank()
-  data.history = [{id:'old',outcome:'completed'},{id:'failed',outcome:'failed'}]
-  rateCleaning(data,'old','needed')
-  assert.equal(data.history[0].rating,'needed')
-  rateCleaning(data,'old','tooFrequent')
-  assert.equal(data.history[0].rating,'tooFrequent')
-  assert.throws(() => rateCleaning(data,'old','different'),/Invalid cleaning rating/)
-  assert.throws(() => rateCleaning(data,'failed','needed'),/Only completed/)
-  rateCleaning(data,'old',null)
-  assert.deepEqual(data.history,[{id:'old',outcome:'completed'},{id:'failed',outcome:'failed'}])
+test('ratings can be set, edited and cleared only in the first 24 hours after completion',async () => {
+  const {canRateCleaning,rateCleaning} = await import('../smart_cleaning/model.mjs')
+  const finishedAt = Date.parse('2026-09-01T10:00:00Z')
+  const deadline = finishedAt + 24 * 60 * minute
+  const job = {id:'old',outcome:'completed',finishedAt}
+  const failed = {id:'failed',outcome:'failed',finishedAt}
+  const data = {...blank(),history:[job,failed]}
+  assert.equal(canRateCleaning(job,finishedAt - 1),false)
+  assert.equal(canRateCleaning(job,finishedAt),true)
+  assert.equal(canRateCleaning(job,deadline - 1),true)
+  assert.equal(canRateCleaning(job,deadline),false)
+  assert.equal(canRateCleaning({...job,finishedAt:undefined},finishedAt),false)
+  rateCleaning(data,'old','needed',finishedAt)
+  assert.equal(job.rating,'needed')
+  rateCleaning(data,'old','tooFrequent',deadline - 1)
+  assert.throws(() => rateCleaning(data,'old','different',deadline - 1),/Invalid cleaning rating/)
+  assert.throws(() => rateCleaning(data,'failed','needed',finishedAt),/Only completed/)
+  assert.throws(() => rateCleaning(data,'old',null,deadline),/24 hours/)
+  assert.throws(() => rateCleaning(data,'old','needed',deadline + 1),/24 hours/)
+  assert.equal(job.rating,'tooFrequent')
+  rateCleaning(data,'old',null,deadline - 1)
+  assert.deepEqual(job,{id:'old',outcome:'completed',finishedAt})
 })
 
 test('planning suggests small changes for measured automatic runs and protects needed runs',async () => {

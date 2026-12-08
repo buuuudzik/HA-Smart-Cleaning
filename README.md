@@ -90,7 +90,7 @@ For example, set the kitchen to priority 90, 15 minutes of use, 10 minutes vacan
 
 ### Plan room cleaning from feedback
 
-In **History & logs → History**, rate a completed room cleaning **Needed** or **Too frequent / unnecessary**. You can change or clear a rating later, including for runs recorded before this update. Grouped cleanings can be rated separately for each completed room.
+In **History & logs → History**, select **Rate** to mark a completed room cleaning **Needed** or **Too frequent / unnecessary**. You can add, change, or clear a rating for 24 hours after the run ends. Saved ratings stay visible in history and count toward planning after that window closes. Grouped cleanings can be rated separately for each completed room.
 
 Open **History & logs → Planning** to compare ratings from cleanings completed in the last 90 days. Suggestions use rated automatic runs in the room’s current cleaning mode. The app checks whether a small increase in the minimum interval or required room use would have delayed at least two unnecessary runs while still allowing all measured needed runs under that parameter. Older runs can contribute to the interval comparison when dispatch times are available. Room-use measurements are recorded for new automatic runs.
 

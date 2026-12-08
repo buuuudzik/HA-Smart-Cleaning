@@ -1,4 +1,6 @@
 const translations = {
+  'Rate':['Oceń','Bewerten',null,'Valorar','Évaluer','Valuta','Avaliar'],
+  'Ratings can only be changed within 24 hours of completion':['Ocenę można dodać lub zmienić tylko w ciągu 24 godzin od zakończenia sprzątania','Bewertungen sind nur innerhalb von 24 Stunden nach Abschluss änderbar',null,'Solo se puede valorar durante las 24 horas posteriores al final','La note peut être modifiée dans les 24 heures suivant la fin','La valutazione si può modificare entro 24 ore dalla fine','A avaliação só pode ser alterada até 24 horas após o fim'],
   'Planning':['Planowanie','Planung',null,'Planificación','Planification','Pianificazione','Planeamento'],
   'Needed':['Potrzebne','Nötig',null,'Necesaria','Nécessaire','Necessaria','Necessária'],
   'Too frequent / unnecessary':['Zbyt częste lub zbędne','Zu häufig oder unnötig',null,'Demasiado frecuente o innecesaria','Trop fréquent ou inutile','Troppo frequente o superflua','Demasiado frequente ou desnecessária'],

@@ -5,7 +5,7 @@ import {chmodSync,lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFi
 import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError, operationalFault, rateCleaning, cleaningPlanning, applyCleaningSuggestion} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError, operationalFault, canRateCleaning, rateCleaning, cleaningPlanning, applyCleaningSuggestion} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -628,7 +628,7 @@ function summary(includePlan,includePlanning = false) {
       ...cleaningHistory.get(room.id),
       averages:stats.filter(row => row.roomId === room.id && row.samples > 0),
     })),
-    history:data.history.map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job),canConfirm:canConfirmCleaning(job)})),logs:data.logs,stats,
+    history:data.history.map(job=>({...job,retryRobotSuction:canRetryWithRobotSuction(job),canConfirm:canConfirmCleaning(job),canRate:canRateCleaning(job,now)})),logs:data.logs,stats,
     entities:[...states.values()].filter(item => /^(vacuum|binary_sensor|sensor|select|switch)\./.test(item.entity_id))
       .map(item => ({id:item.entity_id,name:item.attributes.friendly_name,state:item.state,options:item.attributes.options})),
   }
