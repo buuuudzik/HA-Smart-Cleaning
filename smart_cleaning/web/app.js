@@ -107,6 +107,17 @@ function confirmCleaningActions(item) {
     <div class="actions">${['vacuum','mop','both'].map(mode =>
     action(mode,'data-confirm-cleaning="'+escape(item.id)+'" data-confirm-mode="'+mode+'"')).join('')}</div></div>`
 }
+const cleaningRatings = {needed:'Needed',tooFrequent:'Too frequent / unnecessary'}
+
+function cleaningRatingActions(item) {
+  if (item.outcome !== 'completed') return '—'
+  const attrs = `data-rate-cleaning="${escape(item.id)}"`
+  return `<div class="actions cleaning-ratings" role="group" aria-label="${t('Rate cleaning need')}">
+    ${Object.entries(cleaningRatings).map(([rating,label]) =>
+      action(label,`${attrs} data-rating="${rating}" aria-pressed="${item.rating===rating}"`,rating==='needed'?'check':'clock')).join('')}
+    ${item.rating ? action('Clear rating',`${attrs} data-rating=""`) : ''}
+  </div>`
+}
 function jobProgress(job) {
   if (!job?.startedAt) return ''
   const elapsed = (job.runningMs || 0)+(job.runningAt?Math.max(0,Date.now()-job.runningAt):0)
@@ -618,8 +629,37 @@ function table(headers,rows) {
     `<td role="cell"><span class="table-label" aria-hidden="true">${labels[index]}</span><div class="table-value">${value}</div></td>`
   ).join('')}</tr>`).join('')}</tbody></table></div>`
 }
+function planning(filter) {
+  if (!model.planning) return `<p class="muted" role="status">${t('Loading planning data…')}</p>`
+  const number = new Intl.NumberFormat(language)
+  const rows = model.planning.filter(item => !roomFilter || item.roomId===roomFilter)
+  const unit = (key,value) => new Intl.NumberFormat(language,{
+    style:'unit',unit:key==='interval'?'hour':'minute',unitDisplay:'short',
+  }).format(value)
+  const details = item => item.suggestions.length ? item.suggestions.map(suggestion => {
+    const {key,current,proposed,delayed,kept,measured}=suggestion
+    const label=key==='interval'?'Minimum interval (h)':'Required room use'
+    const change=unit(key,current)+' → '+unit(key,proposed)
+    const evidence = [
+      `${t('Unnecessary runs delayed')} ${number.format(delayed)}`,
+      `${t('Needed runs still eligible')} ${number.format(kept)}`,
+      `${t('Measured ratings')} ${number.format(measured)}`,
+    ].join(' · ')
+    return `<div class="history-confirmation">
+      <strong>${t(label)} · ${escape(change)}</strong><small>${evidence}</small>
+      <div class="actions">${action('Apply suggestion',
+        `data-apply-suggestion="${escape(item.roomId)}" data-parameter="${key}" data-current="${current}" data-proposed="${proposed}"`,'check')}</div>
+    </div>`
+  }).join('') : t('No supported adjustment yet')
+  return `<p class="muted">${t('Planning uses ratings from the last 90 days. Suggestions use automatic runs in the current cleaning mode and change one setting at a time.')}</p>`+
+    `<p class="muted">${t('A suggestion must delay at least two rated unnecessary runs while keeping all measured needed runs eligible. Rate more cleanings in History to build a comparison.')}</p>`+
+    filter + pagedTable('planning',['Room','Needed','Too frequent / unnecessary','Rated automatic runs','Suggested change'],
+      rows,item=>[item.name],item=>[escape(item.name),number.format(item.counts.needed),
+        number.format(item.counts.tooFrequent),number.format(item.automatic),details(item)])
+}
+
 function history() {
-  const tabs = `<div class="subnav">${['History','Statistics','Logs','Robot faults'].map(view => action(view,`data-sub="${view}"${sub===view?' aria-current="page"':''}`)).join('')}</div>`
+  const tabs = `<div class="subnav">${['History','Statistics','Planning','Logs','Robot faults'].map(view => action(view,`data-sub="${view}"${sub===view?' aria-current="page"':''}`)).join('')}</div>`
   const rooms = [...new Map([...model.rooms.map(room => [room.id,room.name]),...model.stats.map(item => [item.roomId,item.name])])]
   const filter = `<div class="toolbar"><select id="room-filter" aria-label="${t('Room')}">${option('',t('All rooms'),roomFilter)}${rooms.map(([id,name]) => option(id,escape(name),roomFilter)).join('')}</select>
   ${sub==='History'?`<select id="result-filter" aria-label="${t('Result')}">${option('',t('All results'),resultFilter)}${options(results,resultFilter)}</select>`:''}</div>`
@@ -639,14 +679,16 @@ function history() {
     content = `<div class="toolbar"><select id="log-filter" aria-label="${t('Logs')}">${option('',t('All levels'),logFilter)}${option('warn',t('Warnings'),logFilter)}</select></div>`+
       pagedTable('logs',['Time','Result','Reason'],model.logs.filter(item => !logFilter || item.level===logFilter),
         item=>[item.message,translate(item.message,language),item.detail],item => [date(item.at),`<span class="${item.level==='warn'?'warn':''}">${t(item.message)}</span>`,escape(item.detail)])
+  } else if (sub==='Planning') {
+    content = planning(filter)
   } else if (sub==='Statistics') {
     content = `<p class="muted">${t('Preparing to leave the dock for cleaning can take up to 2.5 minutes. This time is included in route estimates.')}</p>` +
       filter + pagedTable('statistics',['Room','Cleaning mode',...results,'Average','Measured runs'],
       model.stats.filter(item => !roomFilter || item.roomId===roomFilter),itemName,item => [escape(item.name),t(item.mode),...results.map(result => item[result]),duration(item.average),item.samples])
   } else {
-    content = filter + pagedTable('history',['Time','Room','Cleaning mode','Result','Duration','Reason'],model.history
+    content = filter + pagedTable('history',['Time','Room','Cleaning mode','Result','Duration','Reason','Rate cleaning need'],model.history
       .filter(item => (!roomFilter || item.roomId===roomFilter) && (!resultFilter || item.outcome===resultFilter)),
-      itemName,item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.priorAverage ? `<br><small>${t('Previous average')} · ${duration(item.priorAverage)}</small>` : '')+confirmCleaningActions(item)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : '')])
+      itemName,item => [date(item.finishedAt),escape(item.name),t(item.mode)+(item.profile ? `<br><small>${escape(item.profile)}</small>` : ''),t(item.outcome),duration(item.duration),t(item.reason)+' · '+t(item.source)+(item.priorAverage ? `<br><small>${t('Previous average')} · ${duration(item.priorAverage)}</small>` : '')+confirmCleaningActions(item)+(item.retryRobotSuction ? `<div class="actions">${action('Retry with robot suction','data-retry-suction="'+escape(item.id)+'"')}</div>` : ''),cleaningRatingActions(item)])
   }
   return tabs+`<section class="panel">${content}</section>`
 }
@@ -685,7 +727,7 @@ function settings() {
     ${option('1',t('Standard'),String(s.quietSuction))}</select>`)}
     </div><div class="actions"><button class="primary">${icon('check')}${t('Save')}</button>
     ${action('Suggest Dreame modes','id="suggest-modes"','robot')}</div></form>
-    <section class="panel"><div class="fields">${field('Language',`<select id="language">${option('auto',t('Match Home Assistant'),preference)}${option('en','English',preference)}${option('pl','Polski',preference)}${option('de','Deutsch',preference)}</select>`)}</div></section>
+    <section class="panel"><div class="fields">${field('Language',`<select id="language">${option('auto',t('Match Home Assistant'),preference)}${option('en','English',preference)}${option('pl','Polski',preference)}${option('de','Deutsch',preference)}${option('es','Español',preference)}${option('fr','Français',preference)}${option('it','Italiano',preference)}${option('pt','Português',preference)}</select>`)}</div></section>
     <section class="panel"><h2>${t('Room cards')}</h2>
       <label class="actions"><input id="room-progress-details" type="checkbox" ${showRoomProgressDetails?'checked':''}>
       <span>${t('Show elapsed and target minutes on room cards')}</span></label>
@@ -800,7 +842,8 @@ async function refresh(force=false) {
   refreshRunning = true
   const previous = model
   try {
-    const response = await fetch('api/status'+(current==='floor'?'?plan=1':''))
+    const flags = current==='floor' ? '?plan=1' : current==='history' && sub==='Planning' ? '?planning=1' : ''
+    const response = await fetch('api/status'+flags)
     if (!response.ok) throw new Error('Offline')
     model = await response.json()
     online = model.connected
@@ -847,7 +890,7 @@ document.addEventListener('click',event => {
   if (!button) return
   const {tab,sub:subtab,edit:id,remove,cancel,stop} = button.dataset
   if (tab) {if (tab!=='overview') showSceneDetails=false;current=tab;edit=null;render();if (tab==='floor') void refresh(true)}
-  else if (subtab) {sub=subtab;render()}
+  else if (subtab) {sub=subtab;render();if (sub==='Planning') void refresh(true)}
   else if (button.dataset.listPage) {
     const id = button.dataset.listPage
     listStates.get(id).page += Number(button.dataset.step)
@@ -877,6 +920,15 @@ document.addEventListener('click',event => {
   }
   else if (button.dataset.cleanRoom) {
     void send('queue',{ids:[button.dataset.cleanRoom],mode:button.dataset.cleanMode})
+  }
+  else if (button.dataset.rateCleaning) {
+    void send('rate-cleaning',{id:button.dataset.rateCleaning,rating:button.dataset.rating || null})
+  }
+  else if (button.dataset.applySuggestion) {
+    const {applySuggestion:id,parameter:key,current,proposed}=button.dataset
+    if (confirm(translate('Apply this change to the room automation settings?',language))) {
+      void send('apply-cleaning-suggestion',{id,key,current:Number(current),proposed:Number(proposed)})
+    }
   }
   else if (button.dataset.confirmCleaning) {
     const mode=button.dataset.confirmMode
@@ -968,7 +1020,7 @@ document.addEventListener('change',({target}) => {
     render()
   } else if (target.id==='room-filter') {
     roomFilter=target.value
-    for (const id of ['history','statistics']) if (listStates.has(id)) listStates.get(id).page=0
+    for (const id of ['history','statistics','planning']) if (listStates.has(id)) listStates.get(id).page=0
     render()
   } else if (target.id==='result-filter') {resultFilter=target.value;listStates.get('history').page=0;render()}
   else if (target.id==='log-filter') {logFilter=target.value;listStates.get('logs').page=0;render()}

@@ -64,7 +64,10 @@ test('Home Assistant language matches variants and defaults to English for unsup
   const frame = {document:{querySelector:()=>null},parent:host}
   assert.equal(supported(frontendLanguage(frame)),'pl')
   assert.equal(supported('de_DE'),'de')
-  assert.equal(supported('fr'),undefined)
+  assert.equal(supported('fr-FR'),'fr')
+  assert.equal(supported('ja-JP'),undefined)
+  assert.equal(translate('Planning','fr'),'Planification')
+  assert.equal(translate('Overview','fr'),'Overview')
   assert.equal(translate('Overview','en'),'Overview')
 })
 
@@ -431,4 +434,68 @@ test('Matter operational errors recognize water faults and clear states',async()
   assert.equal(data.faults[0].label,'Clean water empty')
   assert.equal(data.history[0].reason,'Clean water empty')
   assert.equal(data.history[0].outcome,'partial')
+})
+
+test('completed room cleaning ratings can be set, edited and cleared without changing the outcome',async () => {
+  const {rateCleaning} = await import('../smart_cleaning/model.mjs')
+  const data = blank()
+  data.history = [{id:'old',outcome:'completed'},{id:'failed',outcome:'failed'}]
+  rateCleaning(data,'old','needed')
+  assert.equal(data.history[0].rating,'needed')
+  rateCleaning(data,'old','tooFrequent')
+  assert.equal(data.history[0].rating,'tooFrequent')
+  assert.throws(() => rateCleaning(data,'old','different'),/Invalid cleaning rating/)
+  assert.throws(() => rateCleaning(data,'failed','needed'),/Only completed/)
+  rateCleaning(data,'old',null)
+  assert.deepEqual(data.history,[{id:'old',outcome:'completed'},{id:'failed',outcome:'failed'}])
+})
+
+test('planning suggests small changes for measured automatic runs and protects needed runs',async () => {
+  const {cleaningPlanning,applyCleaningSuggestion} = await import('../smart_cleaning/model.mjs')
+  const now = Date.parse('2026-09-01T10:00:00Z')
+  const hour = 60 * minute
+  const room = {...roomDefaults,id:'kitchen'}
+  const vacuum = 'vacuum.robot'
+  const run = (rating,interval,activity,extra) => ({
+    roomId:room.id,source:'auto',mode:room.mode,vacuum,outcome:'completed',
+    finishedAt:now - hour,rating,planning:{interval,activity},...extra,
+  })
+  const history = [
+    run('tooFrequent',24.2,15.2),run('tooFrequent',25,16),
+    run('needed',48,32),run('needed',24,15,{source:'manual'}),
+    run('needed',24,15,{mode:'mop'}),run('needed',24,15,{vacuum:'vacuum.other'}),
+    run('needed',24,15,{finishedAt:now - 91 * 24 * hour}),
+  ]
+  const [plan] = cleaningPlanning([room],history,vacuum,now)
+  assert.deepEqual(plan.counts,{needed:3,tooFrequent:2})
+  assert.equal(plan.automatic,3)
+  assert.deepEqual(plan.suggestions,[
+    {key:'interval',current:24,proposed:26,delayed:2,kept:1,measured:3},
+    {key:'activity',current:15,proposed:17,delayed:2,kept:1,measured:3},
+  ])
+  const data = {...blank(),rooms:[room],history,settings:{vacuum}}
+  const change = {id:room.id,key:'interval',current:24,proposed:26}
+  assert.throws(() => applyCleaningSuggestion(data,{...change,proposed:720},now),/suggestion changed/)
+  applyCleaningSuggestion(data,change,now)
+  assert.equal(room.interval,26)
+  assert.equal(room.activity,15)
+  assert.throws(() => applyCleaningSuggestion(data,change,now),/suggestion changed/)
+  const [conflicting] = cleaningPlanning([room],[...history,run('needed',26,15.5)],vacuum,now)
+  assert.deepEqual(conflicting.suggestions,[])
+})
+
+test('older dispatches can inform the interval but never the activity threshold',async () => {
+  const {cleaningPlanning} = await import('../smart_cleaning/model.mjs')
+  const room = {...roomDefaults,id:'kitchen'}
+  const vacuum = 'vacuum.robot'
+  const now = Date.parse('2026-09-01T10:00:00Z')
+  const hour = 60 * minute
+  const history = [120,96,72,24].map((ago,index) => ({
+    roomId:room.id,source:'auto',mode:room.mode,vacuum,outcome:'completed',
+    rating:[undefined,'tooFrequent','tooFrequent','needed'][index],
+    sentAt:now-ago*hour,finishedAt:now-ago*hour+minute,
+  })).reverse()
+  assert.deepEqual(cleaningPlanning([room],history,vacuum,now)[0].suggestions,[
+    {key:'interval',current:24,proposed:25,delayed:2,kept:1,measured:3},
+  ])
 })

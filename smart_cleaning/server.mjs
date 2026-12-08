@@ -5,7 +5,7 @@ import {chmodSync,lstatSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFi
 import {copyFile,mkdir,readFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHomeAssistant} from './ha.mjs'
-import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError, operationalFault} from './model.mjs'
+import {blank, defaults, roomDefaults, modes, minute, ready, inWindow, entitiesFor, doorOpen, presence, automationPresence, observe, resumeObservation, roomPaused, rule, roomProgress, roomCleaningHistory, dreameProfiles, resolveCleaningProfile, quietLimit, nativeSuctionControl, associatedSuctionEntity, segmentServiceData, dreameMap, nativeDreameMap, mappedCleaningArea, segmentProblem, jobRooms, takeQueuedJob, estimateRoute, recordFault, faultStatistics, makeJob, log, finish, progress, completion, statistics, canConfirmCleaning, confirmCleaning, jobEstimate, settleStoppedJob, vacuumInterrupted, canResumeAfterError, operationalFault, rateCleaning, cleaningPlanning, applyCleaningSuggestion} from './model.mjs'
 
 const dir = process.env.SMART_CLEANING_DATA || '/data'
 const file = join(dir,'smart-cleaning.json')
@@ -404,7 +404,13 @@ function evaluate() {
   if (candidates.length) {
     const {room,score} = candidates[0]
     log(data,'Automatic rule matched',room.name+' · '+score)
-    void dispatch(makeJob(room,room.mode,'auto',settings.vacuum,now),now)
+    const observed = data.activity[room.id]
+    const job = makeJob(room,room.mode,'auto',settings.vacuum,now)
+    job.planning = {
+      activity:observed.ms / minute,
+      interval:observed.lastAttempt ? (now - observed.lastAttempt) / (60 * minute) : null,
+    }
+    void dispatch(job,now)
   }
 }
 setInterval(evaluate,5000)
@@ -590,7 +596,7 @@ function availableRobotControls() {
   return Object.entries(robotControls).filter(([service,allowed])=>allowed.includes(state) && (service !== 'start' || operationalSensorReady())).map(([service])=>service)
 }
 
-function summary(includePlan) {
+function summary(includePlan,includePlanning = false) {
   const now = Date.now()
   const map = currentMap()
   const stats = statistics(data.history)
@@ -598,6 +604,7 @@ function summary(includePlan) {
   const average = jobEstimate(data.active,stats)
   return {version,language,timezone,connected,connectionMessage,settings:data.settings,roomDefaults,scenes:data.scenes,map,segments:map.segments,availableModes:modes.filter(mode=>modeOption(mode)),
     floorPlan:includePlan ? data.floorPlan : undefined,
+    planning:includePlanning ? cleaningPlanning(data.rooms,data.history,data.settings.vacuum,now) : undefined,
     route:estimateRoute(data,stats,map,now,timezone,connected,ready.has(states.get(data.settings.vacuum)?.state),data.dockedAt+data.settings.cooldown*minute,states),
     faults:faultStatistics(data.faults,data.settings.vacuum),faultHistory:data.faults.filter(item=>item.vacuum===data.settings.vacuum),
     robot:states.get(data.settings.vacuum)?.state,robotControls:availableRobotControls(),operationalFault:connected ? currentOperationalFault()?.label : null,queue:data.queue,active:data.active && {...data.active,average},
@@ -726,6 +733,12 @@ async function mutate(action,value) {
       if (!scene) throw new Error('Scene not found')
       return mutate('queue',{ids:scene.ids,mode:scene.mode,preserveOrder:true,groupRooms:scene.groupRooms})
     }
+    case 'rate-cleaning':
+      rateCleaning(data,value.id,value.rating)
+      break
+    case 'apply-cleaning-suggestion':
+      applyCleaningSuggestion(data,value,Date.now())
+      break
     case 'confirm-cleaning':
       confirmCleaning(data,value.id,value.mode,Date.now())
       break
@@ -838,7 +851,10 @@ http.createServer(async (req,res) => {
       return json(res,configurationBackup())
     }
     if (req.method === 'GET' && path === 'api/dashboard') return json(res,dashboard())
-    if (req.method === 'GET' && path === 'api/status') return json(res,summary(req.url.endsWith('?plan=1')))
+    if (req.method === 'GET' && path === 'api/status') {
+      const flags = new URLSearchParams(req.url.split('?')[1])
+      return json(res,summary(flags.has('plan'),flags.has('planning')))
+    }
     if (req.method === 'POST' && path === 'api/action' && /^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
       const {action,value} = await body(req)
       await mutate(action,value)

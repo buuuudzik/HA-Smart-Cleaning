@@ -1,4 +1,24 @@
 const translations = {
+  'Planning':['Planowanie','Planung',null,'Planificación','Planification','Pianificazione','Planeamento'],
+  'Needed':['Potrzebne','Nötig',null,'Necesaria','Nécessaire','Necessaria','Necessária'],
+  'Too frequent / unnecessary':['Zbyt częste lub zbędne','Zu häufig oder unnötig',null,'Demasiado frecuente o innecesaria','Trop fréquent ou inutile','Troppo frequente o superflua','Demasiado frequente ou desnecessária'],
+  'Rate cleaning need':['Oceń potrzebę sprzątania','Reinigungsbedarf bewerten',null,'Valorar la necesidad','Évaluer le besoin','Valuta la necessità','Avaliar a necessidade'],
+  'Clear rating':['Usuń ocenę','Bewertung löschen',null,'Borrar valoración','Effacer l’évaluation','Rimuovi valutazione','Limpar avaliação'],
+  'Loading planning data…':['Ładowanie danych do planowania…','Planungsdaten werden geladen…',null,'Cargando datos de planificación…','Chargement des données…','Caricamento dei dati…','A carregar dados…'],
+  'Required room use':['Wymagany czas użycia strefy','Erforderliche Raumnutzung',null,'Uso requerido de la habitación','Durée d’utilisation requise','Uso richiesto della stanza','Tempo de utilização necessário'],
+  'Unnecessary runs delayed':['Zbędne sprzątania odłożone','Unnötige Läufe verzögert',null,'Limpiezas innecesarias aplazadas','Nettoyages inutiles différés','Pulizie superflue rinviate','Limpezas desnecessárias adiadas'],
+  'Needed runs still eligible':['Potrzebne sprzątania nadal możliwe','Nötige Läufe weiterhin möglich',null,'Limpiezas necesarias aún posibles','Nettoyages nécessaires toujours possibles','Pulizie necessarie ancora possibili','Limpezas necessárias ainda possíveis'],
+  'Measured ratings':['Oceny z pomiarem','Bewertungen mit Messwert',null,'Valoraciones con medición','Évaluations avec mesure','Valutazioni con misura','Avaliações com medição'],
+  'Rated automatic runs':['Ocenione sprzątania automatyczne','Bewertete automatische Läufe',null,'Limpiezas automáticas valoradas','Nettoyages automatiques évalués','Pulizie automatiche valutate','Limpezas automáticas avaliadas'],
+  'Suggested change':['Sugerowana zmiana','Vorgeschlagene Änderung',null,'Cambio sugerido','Modification proposée','Modifica suggerita','Alteração sugerida'],
+  'Apply suggestion':['Zastosuj sugestię','Vorschlag anwenden',null,'Aplicar sugerencia','Appliquer la suggestion','Applica suggerimento','Aplicar sugestão'],
+  'No supported adjustment yet':['Za mało danych do zaproponowania zmiany','Noch keine ausreichend belegte Änderung',null,'Aún no hay datos para sugerir un cambio','Données insuffisantes pour une modification','Dati insufficienti per una modifica','Ainda sem dados para sugerir uma alteração'],
+  'Planning uses ratings from the last 90 days. Suggestions use automatic runs in the current cleaning mode and change one setting at a time.':['Planowanie uwzględnia oceny sprzątań z ostatnich 90 dni. Sugestie dotyczą sprzątań automatycznych w aktualnym trybie strefy i zmieniają po jednym parametrze.','Die Planung berücksichtigt Bewertungen der letzten 90 Tage. Vorschläge nutzen automatische Läufe im aktuellen Reinigungsmodus und ändern jeweils eine Einstellung.',null,'La planificación usa valoraciones de los últimos 90 días. Las sugerencias usan limpiezas automáticas en el modo actual y cambian un ajuste cada vez.','La planification utilise les évaluations des 90 derniers jours. Les suggestions portent sur les nettoyages automatiques du mode actuel et modifient un paramètre à la fois.','La pianificazione usa le valutazioni degli ultimi 90 giorni. I suggerimenti usano le pulizie automatiche nella modalità attuale e modificano un parametro alla volta.','O planeamento usa avaliações dos últimos 90 dias. As sugestões usam limpezas automáticas no modo atual e alteram uma definição de cada vez.'],
+  'A suggestion must delay at least two rated unnecessary runs while keeping all measured needed runs eligible. Rate more cleanings in History to build a comparison.':['Sugestia musi odłożyć co najmniej dwa sprzątania ocenione jako zbędne. Wszystkie potrzebne sprzątania z dostępnym pomiarem nadal muszą spełniać zmieniony warunek. Kolejne sprzątania możesz ocenić w Historii.','Ein Vorschlag muss mindestens zwei als unnötig bewertete Läufe verzögern. Alle nötigen Läufe mit Messwert müssen weiterhin die Bedingung erfüllen. Bewerte weitere Reinigungen im Verlauf.',null,'La sugerencia debe aplazar al menos dos limpiezas innecesarias sin impedir las necesarias con medición. Valora más limpiezas en el historial.','Une suggestion doit différer au moins deux nettoyages inutiles sans écarter les nettoyages nécessaires mesurés. Évaluez d’autres nettoyages dans l’historique.','Un suggerimento deve rinviare almeno due pulizie superflue e lasciare idonee quelle necessarie misurate. Valuta altre pulizie nella cronologia.','A sugestão deve adiar pelo menos duas limpezas desnecessárias e manter elegíveis as limpezas necessárias com medição. Avalie mais limpezas no histórico.'],
+  'Apply this change to the room automation settings?':['Zastosować tę zmianę w ustawieniach automatyki strefy?','Diese Änderung auf die Raumautomatik anwenden?',null,'¿Aplicar el cambio a la automatización de la habitación?','Appliquer ce changement à l’automatisation de la pièce ?','Applicare la modifica all’automazione della stanza?','Aplicar esta alteração à automação da divisão?'],
+  'Only completed cleanings can be rated':['Można oceniać ukończone sprzątania','Nur abgeschlossene Reinigungen können bewertet werden',null,'Solo se pueden valorar limpiezas terminadas','Seuls les nettoyages terminés peuvent être évalués','Si possono valutare solo le pulizie completate','Só é possível avaliar limpezas concluídas'],
+  'Invalid cleaning rating':['Nieprawidłowa ocena sprzątania','Ungültige Reinigungsbewertung',null,'Valoración no válida','Évaluation invalide','Valutazione non valida','Avaliação inválida'],
+  'The planning suggestion changed. Refresh and try again.':['Sugestia się zmieniła. Odśwież widok i spróbuj ponownie.','Der Vorschlag hat sich geändert. Aktualisiere die Ansicht und versuche es erneut.',null,'La sugerencia ha cambiado. Actualiza y vuelve a intentarlo.','La suggestion a changé. Actualisez et réessayez.','Il suggerimento è cambiato. Aggiorna e riprova.','A sugestão mudou. Atualize e tente novamente.'],
   'Show scene details':['Pokaż szczegóły','Szenendetails anzeigen'],
   'Hide scene details':['Ukryj szczegóły','Szenendetails ausblenden'],
   'Operational error sensor (optional)':['Encja błędu robota (opcjonalna)','Roboterfehlersensor (optional)'],
@@ -370,11 +390,11 @@ const translations = {
 
 export function supported(value) {
   const language = typeof value === 'string' ? value.toLowerCase().split(/[-_]/)[0] : ''
-  return ['en','pl','de'].includes(language) ? language : undefined
+  return ['en','pl','de','es','fr','it','pt'].includes(language) ? language : undefined
 }
 
 export function translate(key, language) {
-  return translations[key]?.[{pl:0,de:1,en:2}[language]] ?? key
+  return translations[key]?.[{pl:0,de:1,en:2,es:3,fr:4,it:5,pt:6}[language]] ?? key
 }
 
 export function frontendLanguage(win) {

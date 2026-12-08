@@ -329,6 +329,70 @@ export function confirmCleaning(data, id, mode, now) {
   log(data,'Confirmed in history',job.name,'info',now)
 }
 
+const feedbackOptions = ['needed','tooFrequent']
+const feedbackPeriod = 90 * 24 * 60 * minute
+
+export function rateCleaning(data,id,rating) {
+  const job = data.history.find(entry => entry.id === id)
+  if (job?.outcome !== 'completed') throw new Error('Only completed cleanings can be rated')
+  if (rating === null) delete job.rating
+  else if (feedbackOptions.includes(rating)) job.rating = rating
+  else throw new Error('Invalid cleaning rating')
+}
+
+function planningSuggestion(key,current,max,samples) {
+  const known = samples.filter(sample => Number.isFinite(sample[key]))
+  const needed = known.filter(sample => sample.rating === 'needed')
+  const excess = known.filter(sample => sample.rating === 'tooFrequent' && sample[key] >= current)
+  if (!needed.length || excess.length < 2) return
+  const limit = Math.min(max,current + Math.max(1,Math.ceil(current / 4)),
+    ...needed.map(sample => Math.floor(sample[key])))
+  // The smallest integer threshold that would have delayed two unwanted runs.
+  const sorted = excess.map(sample => sample[key]).sort((a,b) => a-b)
+  const proposed = Math.floor(sorted[1]) + 1
+  if (proposed > limit) return
+  return {key,current,proposed,delayed:sorted.filter(value => value < proposed).length,
+    kept:needed.length,measured:known.length}
+}
+
+export function cleaningPlanning(rooms,history,vacuum,now) {
+  const byRoom = new Map(rooms.map(room => [room.id,[]]))
+  for (const job of history) {
+    if (job.vacuum === vacuum) byRoom.get(job.roomId)?.push(job)
+  }
+  return rooms.map(room => {
+    const jobs = byRoom.get(room.id).sort((a,b) => (a.sentAt ?? a.finishedAt) - (b.sentAt ?? b.finishedAt))
+    const counts = {needed:0,tooFrequent:0}
+    const samples = []
+    jobs.forEach((job,index) => {
+      if (job.outcome !== 'completed' || !feedbackOptions.includes(job.rating) ||
+          !(job.finishedAt >= now - feedbackPeriod && job.finishedAt <= now)) return
+      counts[job.rating]++
+      if (job.source !== 'auto' || (job.requestedMode ?? job.mode) !== room.mode) return
+      const previous = jobs[index - 1]
+      // Older records lack an interval snapshot. Use a previous completed attempt
+      // when both dispatch timestamps are available.
+      const legacyHours = previous?.outcome === 'completed' && job.sentAt > previous.sentAt
+        ? (job.sentAt - previous.sentAt) / (60 * minute) : undefined
+      samples.push({rating:job.rating,interval:job.planning ? job.planning.interval : legacyHours,
+        activity:job.planning?.activity})
+    })
+    return {roomId:room.id,name:room.name,counts,automatic:samples.length,suggestions:[
+      planningSuggestion('interval',room.interval,720,samples),
+      planningSuggestion('activity',room.activity,1440,samples),
+    ].filter(Boolean)}
+  })
+}
+
+export function applyCleaningSuggestion(data,{id,key,current,proposed},now) {
+  const room = data.rooms.find(room => room.id === id)
+  const next = room && cleaningPlanning([room],data.history,data.settings.vacuum,now)[0].suggestions
+    .find(item => item.key === key && item.current === current && item.proposed === proposed)
+  if (!next) throw new Error('The planning suggestion changed. Refresh and try again.')
+  room[key] = next.proposed
+  log(data,'Room saved',room.name,'info',now)
+}
+
 export function jobEstimate(job, stats) {
   const averages = jobRooms(job).map(room =>
     stats.find(row => row.roomId === room.roomId && row.mode === job.mode)?.average ?? 0)

@@ -86,13 +86,21 @@ For example, set the kitchen to priority 90, 15 minutes of use, 10 minutes vacan
 | Unverified | The robot provided insufficient feedback. If it started and stopped without a completion event, use the actions in History to confirm what you observed for each room. |
 | Failed | Preparation failed, or the robot reported an error before cleaning started. |
 
+### Plan room cleaning from feedback
+
+In **History & logs → History**, rate a completed room cleaning **Needed** or **Too frequent / unnecessary**. You can change or clear a rating later, including for runs recorded before this update. Grouped cleanings can be rated separately for each completed room.
+
+Open **History & logs → Planning** to compare ratings from cleanings completed in the last 90 days. Suggestions use rated automatic runs in the room’s current cleaning mode. The app checks whether a small increase in the minimum interval or required room use would have delayed at least two unnecessary runs while still allowing all measured needed runs under that parameter. Older runs can contribute to the interval comparison when dispatch times are available. Room-use measurements are recorded for new automatic runs.
+
+Review each proposed value and its supporting counts before choosing **Apply suggestion**. It updates that one room setting after confirmation. Ratings alone leave the schedule unchanged.
+
 For single-room runs without a completion event, Smart Cleaning records a successful result after at least three minutes in the cleaning state and one minute in a ready state. Observed faults, interruptions and gaps in monitoring prevent this inference. History labels inferred results and shows the previous average for the same room and mode when available. Grouped runs still need room-level confirmation when the robot does not report completion.
 
 The room card shows average duration and sample count per cleaning mode. Active jobs show elapsed time and estimated remaining time as soon as matching measurements are available. Estimates for grouped jobs sum the room averages. Grouped runs are excluded from room averages because the robot does not report individual room durations.
 
 The app uses [Dreame task events](https://github.com/Tasshack/dreame-vacuum/blob/master/docs/events.md). A return to the dock alone is insufficient to confirm cleaning. Timing uses the robot-reported cleaning time when available, otherwise observed time in the cleaning state. Averages use completed runs with duration data, separately for vacuuming, mopping, and combined cleaning. The UI lists the latest 200 jobs and calculates statistics from up to 3,000 saved jobs. The diagnostic log retains up to 400 entries. Configuration and history live in the app's persistent data directory.
 
-Smart Cleaning supports English, Polish and German. It follows the Home Assistant language by default when supported, with English as the fallback. The setting can be overridden per browser.
+Smart Cleaning follows the Home Assistant language by default. Choose a language per browser in **Settings**. English is used for strings without a translation.
 
 ## Local verification
 
